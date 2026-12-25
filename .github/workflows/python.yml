@@ -1,0 +1,26 @@
+name: python
+
+on:
+  push:
+    paths: ["riskradar/**", "scripts/**", "tests/**", "legacy/**", "pyproject.toml", ".github/workflows/python.yml"]
+  pull_request:
+    paths: ["riskradar/**", "scripts/**", "tests/**", "legacy/**", "pyproject.toml"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      # The CPU build of torch; the default Linux wheel pulls in CUDA.
+      - run: pip install -e ".[dev,sequence]" --extra-index-url https://download.pytorch.org/whl/cpu
+      # BPI 2013 is not redistributed here, so its tests skip on CI.
+      - run: python -m pytest tests/ -q -rs

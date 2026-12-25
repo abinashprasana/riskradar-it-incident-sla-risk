@@ -1,0 +1,11 @@
+{
+  "note": "Figures this study published or measured before the errors below were fixed. Kept so the site can show before and after.",
+  "bpi_sampling": {
+    "auc": 0.9183,
+    "source": "artifacts/bpi2013/agg/metrics.json, test_variable_cohort.prefix_weighted_auc, at commit 1e068e9"
+  },
+  "knowledge_flag": {
+    "auc": 0.7636,
+    "source": "original recipe with the flag still an input, December 2026; see docs/RESEARCH_NOTES.md, note 2b"
+  }
+}

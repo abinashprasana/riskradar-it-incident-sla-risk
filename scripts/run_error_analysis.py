@@ -34,24 +34,40 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from riskradar.adapters import get_adapter  # noqa: E402
 from riskradar.encoding import aggregation_encode  # noqa: E402
 from riskradar.evaluation import fast_auc  # noqa: E402
-from riskradar.prefix_log import build_prefix_log  # noqa: E402
-from riskradar.splitting import build_case_index, slice_prefixes, temporal_case_split  # noqa: E402
+from riskradar.models import Recipe  # noqa: E402
+from riskradar.pipeline import prepare  # noqa: E402
 
-DENSE = ("2016-02-01", "2016-06-01")
 SHAP_SAMPLE = 400  # per k; exact TreeSHAP is fast but not free
 
 
-def shap_by_k(model, X_test, prefix_test, ks, out_dir) -> pd.DataFrame | None:
+def tree_member(model):
+    """The first boosted-tree model inside a (possibly averaged) classifier.
+
+    Attribution describes this member. The other seeds share its data and
+    settings; a logistic-regression partner is not explained here.
+    """
+    if type(model).__name__ == "XGBClassifier":
+        return model
+    for m in getattr(model, "estimators_", []):
+        found = tree_member(m)
+        if found is not None:
+            return found
+    return None
+
+
+def shap_by_k(model, X_test, prefix_test, ks, out_dir) -> pd.DataFrame:
     try:
         import shap
-    except ImportError:
-        print("  shap not installed, skipping attribution")
-        return None
+    except ImportError as exc:
+        # Skipping would leave the previous run's shap_by_k.csv in place, next
+        # to a model it does not describe.
+        raise SystemExit('attribution needs shap: pip install -e ".[explain]"') from exc
 
-    booster = model.named_steps["model"]
+    booster = tree_member(model.named_steps["model"])
+    if booster is None:
+        raise SystemExit("the chosen recipe has no XGBoost member to explain")
     pre = model.named_steps["preprocess"]
     names = list(pre.get_feature_names_out())
 
@@ -77,46 +93,39 @@ def shap_by_k(model, X_test, prefix_test, ks, out_dir) -> pd.DataFrame | None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--log", default="uci_servicenow")
+    ap.add_argument("--log", default="uci_servicenow", choices=["uci_servicenow"])
     ap.add_argument("--arm", default="agg")
     args = ap.parse_args()
 
     run = ROOT / "artifacts" / args.log / args.arm
-    adapter = get_adapter(args.log)
-    spec = adapter.SPEC
 
     print(f"[1/4] rebuilding the test fold for {args.log}/{args.arm}")
-    events = adapter.load_events(str(ROOT / "incident_event_log.csv"))
-    ci = build_case_index(events)
-    ci = ci[(ci["case_start_ts"] >= DENSE[0]) & (ci["case_start_ts"] < DENSE[1])]
-    split = temporal_case_split(ci)
-    labels = adapter.make_labels(events, spec, fit_cases=split.train)
-    prefix = build_prefix_log(events, labels, spec, k_max=spec.k_max)
-    prefix = prefix[prefix["case_id"].isin(set(ci.index))]
-    test = slice_prefixes(prefix, split.test).reset_index(drop=True)
+    recipe = Recipe.load(ROOT / "artifacts" / args.log / "selection" / "chosen.json")
+    P = prepare(args.log, open_cases=recipe.open_cases)
+    spec = P.spec
+    test = P.folds["test"].reset_index(drop=True)
 
     # Trusted input: this artifact is written by scripts/run_experiment.py in
     # this same repository and is never fetched from anywhere. Joblib
     # unpickling is only a hazard for files of unknown provenance.
     model = joblib.load(run / "model.joblib")
-    X_test = aggregation_encode(test)
+    X_test = recipe.columns(aggregation_encode(test))
     scored = pd.read_csv(run / "scored_test.csv")
 
     print("[2/4] SHAP attribution per prefix length")
     shap_df = shap_by_k(model, X_test, test, range(1, spec.k_max + 1), run)
-    if shap_df is not None:
-        top = (
-            shap_df[shap_df["k"].isin([1, spec.k_max])]
-            .pivot(index="feature", columns="k", values="mean_abs_shap")
-            .fillna(0)
-        )
-        top["shift"] = top[spec.k_max] - top[1]
-        print(f"      top features at k=1:")
-        for f, v in top[1].nlargest(6).items():
-            print(f"        {f[:52]:<54} {v:.4f}")
-        print(f"      largest gain in importance from k=1 to k={spec.k_max}:")
-        for f, v in top["shift"].nlargest(5).items():
-            print(f"        {f[:52]:<54} {v:+.4f}")
+    top = (
+        shap_df[shap_df["k"].isin([1, spec.k_max])]
+        .pivot(index="feature", columns="k", values="mean_abs_shap")
+        .fillna(0)
+    )
+    top["shift"] = top[spec.k_max] - top[1]
+    print("      top features at k=1:")
+    for f, v in top[1].nlargest(6).items():
+        print(f"        {f[:52]:<54} {v:.4f}")
+    print(f"      largest gain in importance from k=1 to k={spec.k_max}:")
+    for f, v in top["shift"].nlargest(5).items():
+        print(f"        {f[:52]:<54} {v:+.4f}")
 
     print("[3/4] who flips, who never does")
     k_max = spec.k_max
@@ -134,7 +143,7 @@ def main() -> None:
         "stayed_wrong": (~right1) & (~rightK),
         "flipped_to_wrong": right1 & (~rightK),
     }
-    meta = test.groupby("case_id").first()
+    meta = test.groupby("case_id").head(1).set_index("case_id")
     prof_rows = []
     for name, mask in groups.items():
         ids = full.index[mask]

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-import pytest
 
 from riskradar.adapters import uci_servicenow as ad
 from riskradar.encoding import aggregation_encode, index_encode, make_buckets

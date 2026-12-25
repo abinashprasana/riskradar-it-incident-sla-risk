@@ -37,8 +37,8 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from riskradar.adapters import get_adapter  # noqa: E402
-from riskradar.evaluation import bootstrap_ci, fast_auc  # noqa: E402
+from riskradar.evaluation import fast_auc  # noqa: E402
+from riskradar.pipeline import prepare  # noqa: E402
 
 SMOOTH = 20.0  # pseudo-counts pulling a rare key toward the global mean
 N_FOLDS = 5
@@ -95,17 +95,14 @@ def views_at_k(events: pd.DataFrame, labels: pd.DataFrame, k: int) -> pd.DataFra
 
 
 def main() -> None:
-    logs = {
-        "uci_servicenow": ("incident_event_log.csv", [1, 2, 3, 4, 5, 6, 7, 8]),
-        "bpi2013": ("csv_files/VINST cases incidents.csv", [1, 2, 4, 6, 8, 10, 12]),
-    }
-
     rows = []
-    for log, (rel, ks) in logs.items():
-        adapter = get_adapter(log)
+    for log in ("uci_servicenow", "bpi2013"):
         print(f"\n=== {log} ===")
-        events = adapter.load_events(str(ROOT / rel))
-        labels = adapter.make_labels(events, adapter.SPEC)
+        P = prepare(log)
+        # The study's own rows: same cohort, and nothing past a BPI deadline.
+        keep = P.prefix.assign(event_idx=P.prefix["k"] - 1)[["case_id", "event_idx"]]
+        events = P.events.merge(keep, on=["case_id", "event_idx"])
+        labels, ks = P.labels, range(1, P.k_max + 1)
 
         print(f"{'k':>3} {'n':>6} {'base':>6} | {'ordered':>8} {'multiset':>8} {'last':>7} "
               f"| {'D(order)':>9} {'95% CI':>18} | {'in-sample D':>12}")

@@ -99,14 +99,18 @@ class PrefixTensors:
     by k_max for no gain.
     """
 
-    def __init__(self, events: pd.DataFrame, spec: SeqSpec, k_max: int):
+    def __init__(self, events: pd.DataFrame, spec: SeqSpec, k_max: int, fit_cases):
+        """`fit_cases` are the training cases. Vocabularies and scaling come from
+        them alone: which levels are common enough to keep, and what an average
+        value is, are facts about the test period too if it is included."""
         self.spec = spec
         self.k_max = k_max
         df = events[events["event_idx"] < k_max].sort_values(["case_id", "event_idx"])
 
-        self.cat_vocabs = {c: Vocab.fit(df[c]) for c in spec.event_cat}
-        firsts = df.groupby("case_id").first()
-        self.static_vocabs = {c: Vocab.fit(firsts[c]) for c in spec.static_cat}
+        seen = df["case_id"].isin(set(fit_cases))
+        self.cat_vocabs = {c: Vocab.fit(df.loc[seen, c]) for c in spec.event_cat}
+        firsts = df.groupby("case_id").head(1).set_index("case_id")
+        self.static_vocabs = {c: Vocab.fit(firsts.loc[firsts.index.isin(set(fit_cases)), c]) for c in spec.static_cat}
 
         self.case_ids = pd.Index(df["case_id"].unique())
         pos = pd.Series(np.arange(len(self.case_ids)), index=self.case_ids)
@@ -130,11 +134,12 @@ class PrefixTensors:
         self.num = np.stack(
             [self._scatter(row, col, v, n, np.float32) for v in num_cols.values()], axis=-1
         )
-        # Standardise on observed steps only; padding must not shift the mean.
+        # Standardise on observed training steps; padding must not shift the mean.
         self.mask = self._scatter(row, col, np.ones(len(df)), n, np.float32)
         obs = self.mask.astype(bool)
+        fit = obs & self.case_ids.isin(set(fit_cases))[:, None]
         for j in range(self.num.shape[-1]):
-            v = self.num[..., j][obs]
+            v = self.num[..., j][fit]
             mu, sd = float(v.mean()), float(v.std() or 1.0)
             self.num[..., j] = (self.num[..., j] - mu) / sd
         self.num[~obs] = 0.0

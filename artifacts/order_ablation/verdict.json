@@ -1,21 +1,18 @@
 {
   "bpi2013": {
-    "mean_delta": 0.005801854945241277,
-    "max_abs_delta": 0.04625908742191209,
-    "mean_insample_delta": 0.06158852100507891,
+    "mean_delta": 0.0020210056299069454,
+    "max_abs_delta": 0.041736211901306275,
+    "mean_insample_delta": 0.03746012270479518,
     "k_with_ci_excluding_zero": [
-      6,
-      12
+      5
     ],
-    "order_carries_signal": false
+    "order_carries_signal": true
   },
   "uci_servicenow": {
-    "mean_delta": 9.554636534062078e-05,
-    "max_abs_delta": 0.004539199910251979,
-    "mean_insample_delta": 0.011232074011906817,
-    "k_with_ci_excluding_zero": [
-      3
-    ],
+    "mean_delta": -0.0013886376254532984,
+    "max_abs_delta": 0.008583769649501138,
+    "mean_insample_delta": 0.011630050918563783,
+    "k_with_ci_excluding_zero": [],
     "order_carries_signal": false
   }
 }

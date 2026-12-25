@@ -1,27 +1,40 @@
 {
   "reference": {
-    "tau_star": 0.5,
+    "tau_star": 0.38,
     "cost_model": {
       "c_intervene": 1.0,
       "c_breach": 10.0,
       "effectiveness": 0.5
     },
-    "threshold": 0.5,
+    "threshold": 0.38,
     "n_cases": 5707,
-    "alarm_rate": 0.2957771158226739,
-    "mean_cost": 1.6607674785351323,
-    "mean_alarm_k": 2.688388625592417,
-    "recall": 0.823262839879154,
-    "precision": 0.6457345971563981,
+    "alarm_rate": 0.3681443840897144,
+    "mean_cost": 1.6507797441738217,
+    "mean_alarm_k": 2.355544978581628,
+    "recall": 0.8942598187311178,
+    "precision": 0.5635411708710139,
     "never_alarm": 2.3199579463816367,
     "always_alarm_at_k1": 2.1599789731908183,
-    "prevalence": 0.23199579463816367
+    "prevalence": 0.23199579463816367,
+    "saving": 0.23574267867283194,
+    "saving_lo": 0.22116317224105933,
+    "saving_hi": 0.25135013511786974
+  },
+  "earliest_actionable_k": {
+    "cheap": 1,
+    "reference": 1,
+    "expensive": 1
   },
   "sweep_cells": 24,
   "cells_beating_trivial": 17,
+  "cells_clearly_beating_trivial": 17,
+  "cells_clearly_worse": 0,
+  "cells_flexible_beats_plain": 8,
+  "cells_flexible_worse": 5,
   "tau_range": [
-    0.1,
-    0.98
+    0.16,
+    1.01
   ],
-  "median_saving": 0.0802608010387379
+  "median_saving": 0.11265777334517324,
+  "median_saving_flexible": 0.11228832171694714
 }

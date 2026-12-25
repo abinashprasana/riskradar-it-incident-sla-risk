@@ -14,32 +14,28 @@ stated rather than assumed:
 
 **There is no SLA field.**  The label is constructed: a case breaches if its
 duration exceeds a fixed deadline of 240 hours (10 days), which yields a breach
-rate of 0.310 against the UCI log's 0.366 -- close enough that a cross-log AUC
-comparison is not mostly a comparison of prevalence.
+rate of 0.310 across the whole file and 0.080 in the cohort used.
 
 The deadline is a stated constant, not a fitted quantile.  A constant matches
 how service targets actually work: an SLA is a policy someone wrote down, not a
 quantile of last quarter.  It also keeps the label independent of the split, so
 no part of it can move when the fold boundaries do.
 
-**Arrivals are bunched and cases run long, so a chronological boundary cuts
-through a lot of open work.**  Event timestamps span 2010 to 2012, but the
-middle 50% of cases *start* inside a six-day window, 2012-04-27 to 2012-05-03,
-while the median case runs 181h.  Under `temporal_case_split` that costs
-1,456 of 5,658 modelling cases to straddle removal (25.7%), against 2,718 of
-17,121 on UCI (15.9%).  `run_experiment.py --split-mode random_case` is the
-documented deviation: a case-level random split, which still prevents a case's
-prefixes from spanning folds but makes no out-of-time claim.
+**The file was sampled by closing date.**  Every case in it closed between
+2012-04-30 and 2012-05-22, whenever it was opened.  A case opened in March is
+here only because it was still open in May, so its outcome under a 240h deadline
+is settled by the sampling: all 886 cases opened before 2012-04-22 breach.
+Across the whole file the opening date alone separates the label at AUC 0.880,
+and any feature that tracks the date, such as a trailing arrival count, inherits
+that.  An earlier version of this study reported AUC 0.91 here for that reason.
 
-    Measured 2026-09-05.  Three figures previously stated here did not
-    reproduce and have been corrected: "7,483 of 7,545 cases start inside a
-    ten-day window" (those 7,483 starts actually span 124 days; the densest
-    ten-day window holds 6,284), "straddle removal discards 4,081 of 5,658"
-    (it discards 1,456), and "the fitted p65 lands at 0.6h, labelling 82% of
-    test as breached" (with the current four-fold defaults it lands at 197.4h
-    and labels 13.5%).  A 25.7% straddle rate is a real cost but not a
-    disqualifying one, so the choice of a random split for this log is worth
-    re-examining rather than treated as settled.
+`pipeline.DENSE_WINDOW` therefore keeps the 5,181 cases opened from 2012-05-01.
+They breach at 0.080 rather than 0.310, and the date alone scores 0.585.
+
+**No out-of-time split.**  Those cases were all opened within six days, so there
+is no earlier period to train on.  `random_case` keeps a case's prefixes in one
+fold but makes no out-of-time claim.  On the full file a chronological split
+discards 4,081 of 5,658 modelling cases (72%) as straddlers.
 
 **The deadline makes some prefixes deterministic.**  A case whose elapsed time
 at event k already exceeds the deadline has, by construction, breached: `y` is
@@ -77,7 +73,8 @@ SPEC = LogSpec(
     ),
     dynamic_num_cols=(),
     missing_tokens=(),
-    k_max=12,
+    # Beyond 8 events the cohort falls under 200 test cases and 60 breaches.
+    k_max=8,
     label_kind="fixed_deadline",
     label_params={"deadline_hours": 240.0},
 )
@@ -101,22 +98,38 @@ _RAW_TO_CANON = {
 }
 
 
-def load_events(path: str, spec: LogSpec = SPEC) -> pd.DataFrame:
-    """Read the VINST CSV export and return the canonical event frame."""
+def read_raw(path: str, spec: LogSpec = SPEC) -> pd.DataFrame:
+    """Read and type the VINST CSV export, keeping every row and column."""
     df = pd.read_csv(path, sep=";", encoding="latin-1")
     df["ts"] = pd.to_datetime(df["Change Date+Time"], format="ISO8601", utc=True).dt.tz_localize(
         None
     )
+    return df
 
+
+def load_events(path: str, spec: LogSpec = SPEC) -> pd.DataFrame:
+    """Read the VINST CSV export and return the canonical event frame."""
+    return build_events(read_raw(path, spec), spec)
+
+
+def build_events(
+    raw: pd.DataFrame, spec: LogSpec = SPEC, drop_censored: bool = True
+) -> pd.DataFrame:
+    """Canonical event frame from a raw log.
+
+    `drop_censored=False` keeps still-open cases. Training needs them gone
+    because their label is undefined; scoring a live queue needs them present.
+    """
     cid = spec.case_id_col
-    df = df.sort_values([cid, "ts"], kind="stable").reset_index(drop=True)
+    df = raw.sort_values([cid, "ts"], kind="stable").reset_index(drop=True)
 
     # 8 cases end in `Accepted` rather than `Completed`: still open when the log
     # was cut. These are the only genuinely right-censored cases in either log,
     # and a duration-based label is undefined for them.
     last_status = df.groupby(cid, sort=False)["Status"].last()
     censored = set(last_status[last_status != "Completed"].index)
-    df = df[~df[cid].isin(censored)]
+    if drop_censored:
+        df = df[~df[cid].isin(censored)]
 
     g_full = df.groupby(cid, sort=False)
     book = pd.DataFrame(
@@ -128,7 +141,8 @@ def load_events(path: str, spec: LogSpec = SPEC) -> pd.DataFrame:
     )
 
     static_src = [c for c in spec.static_cat_cols if c in df.columns]
-    statics = g_full[list(static_src)].first()
+    # First row, not first non-null value; see the UCI adapter.
+    statics = g_full.head(1).set_index(cid)[static_src]
     statics.columns = [f"static__{_RAW_TO_CANON.get(c, c)}" for c in statics.columns]
 
     df = df[~df[spec.activity_col].isin(spec.terminal_activities)].copy()

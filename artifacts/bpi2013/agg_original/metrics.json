@@ -1,0 +1,87 @@
+{
+  "run_at": "2026-12-25T20:12:48",
+  "log": "bpi2013",
+  "encoding": "agg",
+  "selected_model": "xgboost",
+  "bucketing": "single",
+  "recipe": {
+    "learner": "xgboost",
+    "class_weight": true,
+    "case_weight": false,
+    "open_cases": false,
+    "arrivals": true,
+    "params": {}
+  },
+  "seeds": [
+    42,
+    43,
+    44,
+    45,
+    46
+  ],
+  "k_max": 8,
+  "n_cases_total": 7545,
+  "n_cases_dense_window": 5181,
+  "n_prefixes_total": 19997,
+  "n_cases_dropped_all_terminal": 1,
+  "breach_rate_dropped_cases": null,
+  "breach_rate_kept_cases": null,
+  "split_mode": "random_case",
+  "split": {
+    "n_train_cases": 2590,
+    "n_val_cases": 777,
+    "n_calib_cases": 518,
+    "n_test_cases": 1296,
+    "test_boundary": "NaT",
+    "calib_mode": "random_case_split(seed=42)",
+    "n_dropped_straddling": {
+      "modelling_period": 0
+    }
+  },
+  "label_construction": {
+    "n_cases_full": 7546,
+    "n_cases_censored_dropped": 8,
+    "n_cases_dropped_all_terminal": 1,
+    "spec_name": "bpi2013",
+    "deadline_hours": 240.0,
+    "source": "fixed policy constant, not fitted",
+    "kind": "fixed_deadline"
+  },
+  "start_date_auc_by_fold": {
+    "train": 0.5935926633940652,
+    "val": 0.5203475195164946,
+    "calib": 0.6332340787554691,
+    "test": 0.5872183044611375
+  },
+  "prefixes_past_deadline": 0.0018966808085849763,
+  "base_rate_by_fold": {
+    "train": 0.13158675234799802,
+    "val": 0.11730899256254226,
+    "calib": 0.11413612565445026,
+    "test": 0.1441962504986039
+  },
+  "breach_rate_by_fold_cases": {
+    "train": 0.08262548262548262,
+    "val": 0.07078507078507079,
+    "calib": 0.06563706563706563,
+    "test": 0.08487654320987655
+  },
+  "test_variable_cohort": {
+    "prefix_weighted_auc": 0.6668204855719413,
+    "prefix_weighted_ap": 0.25738228481257647,
+    "n_prefix_rows": 5014
+  },
+  "test_fixed_cohort": {
+    "prefix_weighted_auc": 0.6324404761904763,
+    "prefix_weighted_ap": 0.4239648484885767,
+    "n_prefix_rows": 1488
+  },
+  "test_case_level_at_k1": {
+    "at_k": 1,
+    "n_cases": 1296,
+    "base_rate": 0.08487654320987655,
+    "auc": 0.6658516020236087,
+    "ap": 0.17276898904747984
+  },
+  "including_cases_running_at_boundary": null
+}

@@ -6,7 +6,6 @@ __pycache__/
 # Large files / binary models
 *.joblib
 *.pkl
-!best_model.joblib
 
 # Datasets
 *.csv

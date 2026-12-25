@@ -1,30 +1,24 @@
-"""Candidate classifiers and model selection.
+"""Learners, and the `Recipe` that fixes every choice behind the headline model.
 
-Carries over `ModelResult`, `evaluate_model` and `pick_best` from the original
-`model_training.py`, with one change that matters: selection happens on the
-calibration fold, never on test.  The original picked the winner by test AUC,
-which makes the reported test number a best-of-N and no longer held out.
+Selection happens in `scripts/select_model.py`, on earlier time splits and never
+on test. Version 1 picked its winner by test AUC, which makes the reported number
+a best-of-N and no longer held out.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, ClassifierMixin, clone
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import roc_auc_score
 from sklearn.pipeline import Pipeline
 
-from .encoding import build_preprocess_pipeline
-
-
-@dataclass
-class ModelResult:
-    name: str
-    pipeline: Pipeline
-    roc_auc: float
+from .encoding import aggregation_encode, build_preprocess_pipeline
 
 
 def make_candidates(
@@ -84,34 +78,125 @@ def make_candidates(
     return cands
 
 
-def train_single_bucket(
-    X_train: pd.DataFrame,
-    y_train: pd.Series,
-    seed: int = 42,
-    only: list[str] | None = None,
-    balanced: bool = True,
-) -> list[tuple[str, Pipeline]]:
-    """Fit every candidate as preprocessing + classifier, one model for all k.
+class SeedAverage(ClassifierMixin, BaseEstimator):
+    """The same classifier fitted under several seeds, probabilities averaged.
 
-    `only` restricts the candidate set by name.  It exists so the encoding
-    comparison can hold the learner fixed: comparing best-of-three aggregation
-    against logreg-only index encoding would measure the learner as much as the
-    encoding.
+    One XGBoost seed moves fixed-cohort AUC by about 0.004 at k=1 on this data,
+    as much as several of the effects being measured. Averaging removes most of
+    that and gives the tabular arm the same treatment the GRU already had.
     """
-    # n_neg / n_pos, the standard XGBoost balancing ratio.
-    n_pos = float((y_train == 1).sum())
-    pos_weight = float((y_train == 0).sum()) / n_pos if n_pos else 1.0
-    candidates = make_candidates(seed, balanced=balanced, pos_weight=pos_weight)
-    if only:
-        candidates = [(n, c) for n, c in candidates if n in set(only)]
-        if not candidates:
-            raise ValueError(f"no candidates match {only}")
-    fitted = []
-    for name, clf in candidates:
-        pipe = Pipeline([("preprocess", build_preprocess_pipeline(X_train)), ("model", clf)])
-        pipe.fit(X_train, y_train)
-        fitted.append((name, pipe))
-    return fitted
+
+    def __init__(self, estimator, seeds=(42, 43, 44, 45, 46)):
+        self.estimator = estimator
+        self.seeds = seeds
+
+    def fit(self, X, y, sample_weight=None):
+        self.classes_ = np.unique(y)
+        self.estimators_ = [
+            clone(self.estimator).set_params(random_state=s).fit(X, y, sample_weight=sample_weight)
+            for s in self.seeds
+        ]
+        return self
+
+    def predict_proba(self, X):
+        return np.mean([e.predict_proba(X) for e in self.estimators_], axis=0)
+
+    def predict(self, X):
+        return self.classes_[self.predict_proba(X).argmax(axis=1)]
+
+
+class MeanLogOdds(ClassifierMixin, BaseEstimator):
+    """Several fitted models averaged on the log-odds scale, equal weights.
+
+    Boosted trees fit this log better; logistic regression drifts less badly.
+    Equal weights on purpose: with three selection splits there is not enough
+    evidence to estimate better ones.
+    """
+
+    def __init__(self, estimators):
+        self.estimators = estimators
+
+    def fit(self, X, y, sample_weight=None):
+        self.classes_ = np.unique(y)
+        self.estimators_ = [clone(e).fit(X, y, sample_weight=sample_weight) for e in self.estimators]
+        return self
+
+    def predict_proba(self, X):
+        p = np.clip([e.predict_proba(X)[:, 1] for e in self.estimators_], 1e-6, 1 - 1e-6)
+        z = np.log(p / (1 - p)).mean(axis=0)
+        p1 = 1 / (1 + np.exp(-z))
+        return np.column_stack([1 - p1, p1])
+
+    def predict(self, X):
+        return self.classes_[self.predict_proba(X).argmax(axis=1)]
+
+
+@dataclass(frozen=True)
+class Recipe:
+    """Every choice that defines the headline model, in one place."""
+
+    learner: str = "xgboost"  # or several joined by "+", averaged
+    class_weight: bool = True
+    case_weight: bool = False
+    open_cases: bool = False
+    arrivals: bool = True
+    params: tuple = ()
+
+    @classmethod
+    def load(cls, path) -> "Recipe":
+        d = json.loads(Path(path).read_text())["recipe"]
+        return cls(**{**d, "params": tuple(sorted(d.get("params", {}).items()))})
+
+    def as_dict(self) -> dict:
+        return {**asdict(self), "params": dict(self.params)}
+
+    def columns(self, X: pd.DataFrame) -> pd.DataFrame:
+        """Drop the queue-load features this recipe does not use."""
+        drop = [] if self.open_cases else ["num__open_cases"]
+        if not self.arrivals:
+            drop += ["num__arrivals_24h", "num__arrivals_7d"]
+        return X.drop(columns=drop, errors="ignore")
+
+    def weights(self, prefix: pd.DataFrame) -> np.ndarray | None:
+        """One vote per incident instead of one per prefix.
+
+        A prefix log repeats long cases, so an unweighted fit is biased towards
+        them (Teinemaa et al. 2019, section 4.1). Long cases are also the ones
+        that breach, so this moves the training base rate too.
+        """
+        if not self.case_weight:
+            return None
+        return 1.0 / prefix.groupby("case_id")["k"].transform("size").to_numpy()
+
+    def classifier(self, y: pd.Series, w: np.ndarray | None, seeds=(42, 43, 44, 45, 46)):
+        w = np.ones(len(y)) if w is None else w
+        pos = float(w[np.asarray(y) == 1].sum())
+        ratio = float(w[np.asarray(y) == 0].sum()) / pos if pos else 1.0
+        pool = dict(make_candidates(balanced=self.class_weight, pos_weight=ratio))
+
+        def one(name: str) -> SeedAverage:
+            # `params` tunes the boosted trees; logistic regression is
+            # deterministic, so averaging its seeds would only repeat it.
+            params = dict(self.params) if name == "xgboost" else {}
+            return SeedAverage(
+                pool[name].set_params(**params), seeds[:1] if name == "logreg" else seeds
+            )
+
+        names = self.learner.split("+")
+        return one(names[0]) if len(names) == 1 else MeanLogOdds([one(n) for n in names])
+
+    def fit(self, prefix: pd.DataFrame, seeds=(42, 43, 44, 45, 46)) -> Pipeline:
+        X, w = self.columns(aggregation_encode(prefix)), self.weights(prefix)
+        pipe = Pipeline(
+            [
+                ("preprocess", build_preprocess_pipeline(X)),
+                ("model", self.classifier(prefix["y"], w, seeds)),
+            ]
+        )
+        return pipe.fit(X, prefix["y"], model__sample_weight=w)
+
+    def score(self, pipe: Pipeline, prefix: pd.DataFrame) -> np.ndarray:
+        return pipe.predict_proba(self.columns(aggregation_encode(prefix)))[:, 1]
 
 
 def make_index_bucket_model(seed: int = 42) -> Pipeline:
@@ -166,17 +251,3 @@ def train_prefix_length_buckets(
         pipe.fit(X, y)
         models[k] = pipe
     return models
-
-
-def evaluate_model(pipe: Pipeline, X, y, name: str) -> ModelResult:
-    proba = pipe.predict_proba(X)[:, 1]
-    return ModelResult(name=name, pipeline=pipe, roc_auc=float(roc_auc_score(y, proba)))
-
-
-def pick_best(results: list[ModelResult]) -> ModelResult:
-    """Highest AUC on whatever fold the caller scored -- which must be calib."""
-    return max(results, key=lambda r: r.roc_auc)
-
-
-def predict_proba(pipe: Pipeline, X: pd.DataFrame) -> np.ndarray:
-    return pipe.predict_proba(X)[:, 1]

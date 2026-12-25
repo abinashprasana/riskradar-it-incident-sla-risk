@@ -184,6 +184,24 @@ def temporal_case_split(
     )
 
 
+def rolling_origin_folds(
+    case_index: pd.DataFrame, boundaries: tuple[str, ...]
+) -> list[tuple[pd.Index, pd.Index]]:
+    """(train, validation) case ids for several earlier "todays".
+
+    Pass the modelling period only. Each boundary repeats the real experiment in
+    miniature: train on cases already closed, validate on cases opened after.
+    The ordinary `val` fold cannot stand in for this. It is drawn at random from
+    the same weeks as train, so it rewards anything that memorises the period.
+    """
+    out = []
+    for b in map(pd.Timestamp, boundaries):
+        train = case_index.index[case_index["case_end_ts"] < b]
+        val = case_index.index[case_index["case_start_ts"] >= b]
+        out.append((train, val))
+    return out
+
+
 def random_case_split(
     case_index: pd.DataFrame,
     train_frac: float = 0.50,

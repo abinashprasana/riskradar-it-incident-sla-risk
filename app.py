@@ -13,7 +13,7 @@ live elsewhere in this repository:
     web/                    KAIROS, the current front end
     python scripts/run_all.py
 
-The previous implementation is preserved at `app_v1_legacy.py.bak` for
+The previous implementation is preserved at `legacy/app_v1_legacy.py.bak` for
 reference. It is deliberately not runnable from here: a live deployment that
 contradicts its own repository is worse than no deployment.
 """

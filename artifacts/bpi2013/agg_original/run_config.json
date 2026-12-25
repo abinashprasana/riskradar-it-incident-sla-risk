@@ -1,0 +1,25 @@
+{
+  "config": {
+    "log": "bpi2013",
+    "path": null,
+    "encoding": "agg",
+    "seed": 42,
+    "split_mode": "random_case",
+    "recipe": {
+      "learner": "xgboost",
+      "class_weight": true,
+      "case_weight": false,
+      "open_cases": false,
+      "arrivals": true,
+      "params": {}
+    }
+  },
+  "python": "3.13.3",
+  "pandas": "2.3.2",
+  "numpy": "2.3.2",
+  "n_sentinel_events_dropped": null,
+  "dense_window": [
+    "2012-05-01",
+    "2012-06-01"
+  ]
+}

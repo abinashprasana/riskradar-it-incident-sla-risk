@@ -7,7 +7,6 @@ outcome at k=1.  Inspection missed it; an assertion will not.
 
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 import pytest
 

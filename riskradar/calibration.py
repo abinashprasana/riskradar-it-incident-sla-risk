@@ -15,6 +15,12 @@ prior, with the new prior estimated by EM from the *unlabelled* test scores
 (Saerens, Latinne & Decaestecker, Neural Computation 14(1), 2002). No test
 label is touched, so this stays legitimate.
 
+EM divides by the source prior, so it is only as good as the scores it is given.
+Alexandari, Kundaje & Shrikumar (ICML 2020) show two things matter: calibrate
+first with a map that has a bias term (Platt does), and take the source prior as
+the mean *calibrated score* on the calibration fold rather than its label rate.
+An earlier version here ran EM on raw scores against the label rate.
+
 **The unfixable part.** The fixed cohort holds cases that ran to eight or more
 events; those breach at 0.73 against a population 0.40. At k=1 nothing in the
 feature vector says this case will turn out long, so the model predicts near
@@ -26,7 +32,7 @@ rises and length becomes observable.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from sklearn.isotonic import IsotonicRegression
@@ -50,6 +56,7 @@ class Calibrator:
 
     kind: str
     transform: object
+    info: dict = field(default_factory=dict)
 
     def __call__(self, p: np.ndarray) -> np.ndarray:
         p = np.asarray(p, dtype=float)
@@ -66,6 +73,10 @@ class Calibrator:
             return _sigmoid(a * lp - b * lq + c)
         if self.kind == "prior_shift":
             return _sigmoid(_logit(p) + float(self.transform))
+        if self.kind == "chain":
+            for step in self.transform:
+                p = step(p)
+            return p
         raise ValueError(f"unknown calibrator {self.kind!r}")
 
 
@@ -156,26 +167,12 @@ def fit_all(
         "beta": fit_beta(p_calib, y_calib),
     }
     if p_target is not None:
-        prior_src = float(np.mean(y_calib))
-        prior_tgt = estimate_prior_em(np.asarray(p_target), prior_src)
-        out["prior_shift_em"] = prior_shift_offset(prior_tgt, prior_src)
-        out["prior_shift_em"].estimated_prior = prior_tgt  # type: ignore[attr-defined]
-        out["prior_shift_em"].source_prior = prior_src  # type: ignore[attr-defined]
-
-        # Platt first to fix the shape, then the offset to fix the level. The
-        # two failures are separable and neither map alone addresses both.
         platt = out["platt"]
-        shift = out["prior_shift_em"]
-        composed = Calibrator("composed", None)
-        composed.__dict__["_fns"] = (platt, shift)
-        composed.__class__ = _Composed
-        out["platt_then_prior_shift"] = composed
+        prior_src = float(np.mean(platt(p_calib)))
+        prior_tgt = estimate_prior_em(platt(np.asarray(p_target)), prior_src)
+        out["prior_shift_em"] = Calibrator(
+            "chain",
+            (platt, prior_shift_offset(prior_tgt, prior_src)),
+            {"estimated_prior": prior_tgt, "source_prior": prior_src},
+        )
     return out
-
-
-class _Composed(Calibrator):
-    """Two calibrators applied in order."""
-
-    def __call__(self, p: np.ndarray) -> np.ndarray:
-        first, second = self.__dict__["_fns"]
-        return second(first(p))

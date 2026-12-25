@@ -1,23 +1,25 @@
 {
-  "argv": {
+  "config": {
     "log": "bpi2013",
     "path": null,
     "encoding": "agg",
-    "k_max": null,
-    "train_frac": 0.5,
-    "val_frac": 0.15,
-    "calib_frac": 0.1,
-    "split_mode": null,
-    "learner": null,
-    "dump_scored": true,
-    "imbalance": "balanced",
-    "tune": 0,
     "seed": 42,
-    "out": null
+    "split_mode": "random_case",
+    "recipe": {
+      "learner": "random_forest",
+      "class_weight": true,
+      "case_weight": false,
+      "open_cases": false,
+      "arrivals": true,
+      "params": {}
+    }
   },
   "python": "3.13.3",
   "pandas": "2.3.2",
   "numpy": "2.3.2",
   "n_sentinel_events_dropped": null,
-  "dense_window": null
+  "dense_window": [
+    "2012-05-01",
+    "2012-06-01"
+  ]
 }

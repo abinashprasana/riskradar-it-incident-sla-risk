@@ -7,7 +7,6 @@
   "accuracy": 0.9197431781701445,
   "known_defects": [
     "post-hoc whole-trace features (resolution_hours, total_events, *_max)",
-    "random split ignores strong month-to-month base-rate drift",
-    "model selected on the test set"
+    "random split ignores strong month-to-month base-rate drift"
   ]
 }

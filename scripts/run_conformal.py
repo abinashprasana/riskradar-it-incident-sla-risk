@@ -1,11 +1,14 @@
-"""Phase 4: conformal coverage per prefix length.
+"""Conformal coverage, three ways, plus one that cannot be deployed.
 
     python scripts/run_conformal.py --log uci_servicenow
 
-Calibrates on `scored_calib.csv` and measures empirical coverage on
-`scored_test.csv`. Reports across several confidence levels, because a method
-that holds at 80% and fails at 95% is telling you something a single level
-hides.
+    standard           one threshold per prefix-length bin
+    label_conditional  one per bin and class; valid if only the breach rate moved
+    adaptive           standard, then adjusted as incidents close
+
+Comparing them says what kind of drift this is. Coverage is reported over rows;
+averaging the per-k figures would give 478 rows at k=8 the weight of 5,707 at
+k=1.
 """
 
 from __future__ import annotations
@@ -22,58 +25,68 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from riskradar.conformal import (  # noqa: E402
+    adaptive_sets,
     calibrate,
     coverage_report,
     predict_sets,
 )
+
+LEVELS = (0.20, 0.10, 0.05)
+
+
+def overall(sets: np.ndarray, y: np.ndarray) -> dict:
+    hit = sets[np.arange(len(y)), y]
+    return {
+        "coverage": float(hit.mean()),
+        "coverage_breach": float(hit[y == 1].mean()),
+        "coverage_no_breach": float(hit[y == 0].mean()),
+        "mean_set_size": float(sets.sum(axis=1).mean()),
+        "decided_rate": float((sets.sum(axis=1) == 1).mean()),
+    }
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--log", default="uci_servicenow")
     ap.add_argument("--arm", default="agg")
-    ap.add_argument("--levels", default="0.20,0.10,0.05")
     args = ap.parse_args()
 
     run = ROOT / "artifacts" / args.log / args.arm
     calib = pd.read_csv(run / "scored_calib.csv")
     test = pd.read_csv(run / "scored_test.csv")
+    y, k = test["y"].to_numpy(int), test["k"].to_numpy()
 
-    print(f"conformal calibration for {args.log}/{args.arm}")
-    print(f"  calib {len(calib):,} rows, test {len(test):,} rows")
-
-    all_rows, meta = [], {}
-    for eps in [float(x) for x in args.levels.split(",")]:
-        cal = calibrate(
-            calib["p"].to_numpy(), calib["y"].to_numpy(), calib["k"].to_numpy(), epsilon=eps
+    print(f"conformal coverage for {args.log}/{args.arm}: calib {len(calib):,}, test {len(test):,}")
+    rows, summary = [], {}
+    for eps in LEVELS:
+        plain, label = (
+            calibrate(calib["p"], calib["y"], calib["k"], epsilon=eps, by_label=b)
+            for b in (False, True)
         )
-        sets = predict_sets(test["p"].to_numpy(), test["k"].to_numpy(), cal)
-        rep = coverage_report(sets, test["y"].to_numpy(), test["k"].to_numpy(), cal)
-        rep.insert(0, "epsilon", eps)
-        all_rows.append(rep)
-        meta[f"eps={eps}"] = cal.as_dict()
+        methods = {
+            "standard": predict_sets(test["p"], k, plain),
+            "label_conditional": predict_sets(test["p"], k, label),
+            "adaptive": adaptive_sets(test, calib, epsilon=eps),
+            # Impossible in practice. It isolates what waiting for closure costs.
+            "adaptive_no_delay": adaptive_sets(
+                test.assign(case_end_ts=test["event_ts"]), calib, epsilon=eps
+            ),
+        }
+        summary[f"eps={eps}"] = {"nominal_coverage": 1 - eps, "n_by_bin": plain.as_dict()["n_by_bin"]}
+        for name, sets in methods.items():
+            rep = coverage_report(sets, y, k, plain)
+            rep.insert(0, "epsilon", eps)
+            rep.insert(0, "method", name)
+            rows.append(rep)
+            o = overall(sets, y)
+            summary[f"eps={eps}"][name] = o
+            print(f"  nominal {1 - eps:.0%}  {name:18s} covered {o['coverage']:.3f} "
+                  f"(breach {o['coverage_breach']:.3f}, met {o['coverage_no_breach']:.3f})  "
+                  f"set size {o['mean_set_size']:.2f}  single answer {o['decided_rate']:.0%}")
 
-        overall = float(sets[np.arange(len(test)), test["y"].to_numpy().astype(int)].mean())
-        print(f"\n  nominal coverage {1 - eps:.0%}  (calibration bins: "
-              f"{ {k: v for k, v in sorted(cal.n_per_bin.items())} })")
-        print(f"  {'k':>3} {'n':>6} {'coverage':>9} {'gap':>8} {'set size':>9} "
-              f"{'singleton':>10} {'abstain':>8}")
-        for _, r in rep.iterrows():
-            flag = "" if abs(r["gap"]) < 0.03 else "  <-- off"
-            print(f"  {int(r['k']):>3} {int(r['n']):>6} {r['coverage']:>9.3f} "
-                  f"{r['gap']:>+8.3f} {r['mean_set_size']:>9.2f} "
-                  f"{r['singleton_rate']:>10.3f} {r['abstain_rate']:>8.3f}{flag}")
-        print(f"  overall coverage {overall:.4f} against nominal {1 - eps:.2f}")
-        meta[f"eps={eps}"]["overall_coverage"] = overall
-
-    out = pd.concat(all_rows, ignore_index=True)
-    out.to_csv(run / "conformal.csv", index=False)
-    (run / "conformal_summary.json").write_text(json.dumps(meta, indent=2))
-
-    print("\nThe exchangeability caveat is not a formality here: this split is")
-    print("deliberately temporal and the log drifts (train prior 0.56, test 0.40),")
-    print("so any coverage shortfall measures that drift rather than a broken method.")
-    print(f"\nartifacts -> {run}")
+    pd.concat(rows, ignore_index=True).to_csv(run / "conformal.csv", index=False)
+    (run / "conformal_summary.json").write_text(json.dumps(summary, indent=2))
+    print(f"artifacts -> {run}")
 
 
 if __name__ == "__main__":

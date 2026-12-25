@@ -2,8 +2,8 @@
 
     python scripts/run_leaky_baseline.py
 
-This imports the untouched root-level `data_processing`, `feature_engineering`
-and `model_training` modules rather than re-implementing them, so the number it
+This imports the untouched v1 `data_processing` and `feature_engineering`
+modules from `legacy/` rather than re-implementing them, so the number it
 produces is the real one and not a strawman built to lose.
 
 What it reproduces, and why each part is wrong:
@@ -13,9 +13,11 @@ What it reproduces, and why each part is wrong:
   triage decision is actually made;
 * a random stratified split, which lets the model learn from the same weeks it
   is tested on, in a log whose breach rate runs 0.642 in March against 0.234 in
-  May;
-* model selection on the test set itself, making the reported figure a
-  best-of-N rather than a held-out estimate.
+  May.
+
+The v1 training script had a third flaw, choosing between two learners by test
+AUC. It does not affect this number: the app that displayed 0.967 fitted only
+the random forest below.
 
 The output belongs beside the prefix-based result as the "what naive evaluation
 claims" row. The gap between them is the finding.
@@ -32,7 +34,7 @@ from sklearn.metrics import accuracy_score, roc_auc_score
 from sklearn.pipeline import Pipeline
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "legacy"))
 
 from data_processing import build_incident_summary, load_event_log  # noqa: E402
 from feature_engineering import build_preprocess_pipeline, make_train_test  # noqa: E402
@@ -81,7 +83,6 @@ def main() -> None:
         "known_defects": [
             "post-hoc whole-trace features (resolution_hours, total_events, *_max)",
             "random split ignores strong month-to-month base-rate drift",
-            "model selected on the test set",
         ],
     }
     (out_dir / "metrics.json").write_text(json.dumps(summary, indent=2))

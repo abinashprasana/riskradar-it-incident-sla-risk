@@ -1,0 +1,20 @@
+{
+  "chosen": "random_forest",
+  "recipe": {
+    "learner": "random_forest",
+    "class_weight": true,
+    "case_weight": false,
+    "open_cases": false,
+    "arrivals": true,
+    "params": {}
+  },
+  "mean_gain": 0.04898158128320551,
+  "rule": "mean gain > 0 and no split worse than -0.005",
+  "boundaries": null,
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "n_candidates": 23
+}

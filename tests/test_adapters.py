@@ -71,5 +71,11 @@ def test_labels_are_binary_and_cover_every_case(uci_events, uci_labels):
     assert abs(uci_labels["y"].mean() - 0.382) < 0.01
 
 
+def test_knowledge_flag_is_not_an_input(uci_events):
+    """It records how the ticket was resolved, and is filled in from row one."""
+    assert "knowledge" in ad.FORBIDDEN
+    assert not any("knowledge" in c for c in uci_events.columns)
+
+
 def test_forbidden_columns_absent_from_canonical_frame(uci_events):
     assert not (set(uci_events.columns) & ad.FORBIDDEN)

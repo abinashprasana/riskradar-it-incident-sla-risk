@@ -1,18 +1,11 @@
 {
-  "argv": {
+  "config": {
     "log": "uci_servicenow",
     "path": null,
     "encoding": "index",
-    "k_max": null,
-    "train_frac": 0.5,
-    "val_frac": 0.15,
-    "calib_frac": 0.1,
-    "split_mode": null,
-    "learner": null,
-    "dump_scored": false,
-    "imbalance": "balanced",
     "seed": 42,
-    "out": null
+    "split_mode": "temporal",
+    "recipe": null
   },
   "python": "3.13.3",
   "pandas": "2.3.2",

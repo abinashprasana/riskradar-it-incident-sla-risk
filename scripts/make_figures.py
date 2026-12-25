@@ -2,13 +2,7 @@
 
     python scripts/make_figures.py
 
-Reads `artifacts/` and writes to `reports/`.  Run these first:
-
-    python scripts/run_leaky_baseline.py
-    python scripts/run_experiment.py --log uci_servicenow
-    python scripts/run_experiment.py --log uci_servicenow --split-mode random_case \
-        --out artifacts/uci_servicenow/agg_randomsplit
-    python scripts/run_experiment.py --log bpi2013
+Reads `artifacts/` and writes to `reports/`; `scripts/run_all.py` runs it last.
 """
 
 from __future__ import annotations
@@ -87,52 +81,50 @@ def figure_uci(leaky: dict) -> None:
     print(f"wrote {REP / 'earliness_curve_uci.png'}")
 
 
-def figure_crosslog() -> None:
-    uci_t, _ = _load("uci_servicenow/agg")
-    uci_r, _ = _load("uci_servicenow/agg_randomsplit")
-    bpi, bpi_m = _load("bpi2013/agg")
-
+def figure_split_protocol() -> None:
+    """What the evaluation protocol alone does to the same model."""
+    honest, _ = _load("uci_servicenow/agg")
+    rand, _ = _load("uci_servicenow/agg_randomsplit")
     f = lambda d: d[d["cohort"] == "fixed"].sort_values("k")  # noqa: E731
 
-    fig, (ax, ax2) = plt.subplots(1, 2, figsize=(11.4, 4.6), sharey=True)
-
-    ax.plot(f(uci_t)["k"], f(uci_t)["auc"], "o-", color=C_FIXED, lw=2.4, ms=7,
-            label="out-of-time split (honest)")
-    ax.plot(f(uci_r)["k"], f(uci_r)["auc"], "s--", color=C_RAND, lw=2, ms=6,
+    fig, ax = plt.subplots(figsize=(7.4, 4.6))
+    ax.plot(f(honest)["k"], f(honest)["auc"], "o-", color=C_FIXED, lw=2.4, ms=7,
+            label="out-of-time split")
+    ax.plot(f(rand)["k"], f(rand)["auc"], "s--", color=C_RAND, lw=2, ms=6,
             label="random case split (optimistic)")
     ax.set_title("UCI ServiceNow: what the split protocol costs", fontsize=10.5, loc="left")
     ax.set_xlabel("prefix length k")
     ax.set_ylabel("ROC-AUC, fixed cohort")
+    ax.set_ylim(0.5, 1.0)
     ax.legend(fontsize=8.5, loc="lower right")
-
-    ax2.plot(f(bpi)["k"], f(bpi)["auc"], "o-", color=C_VAR, lw=2.4, ms=7,
-             label="BPI 2013 (random split only)")
-    ax2.plot(f(uci_r)["k"], f(uci_r)["auc"], "s--", color=C_RAND, lw=2, ms=6,
-             label="UCI, random split (comparable protocol)")
-    ax2.set_title(
-        f"BPI 2013 Volvo IT: flat from k=1 "
-        f"(deadline {bpi_m['label_construction']['deadline_hours']:.0f}h)",
-        fontsize=10.5, loc="left",
-    )
-    ax2.set_xlabel("prefix length k")
-    ax2.legend(fontsize=8.5, loc="lower right")
-
-    for a in (ax, ax2):
-        a.set_ylim(0.5, 1.0)
-        a.grid(alpha=0.25)
-        for s in ("top", "right"):
-            a.spines[s].set_visible(False)
-
-    fig.suptitle(
-        "Cross-log replication. BPI 2013 cannot support an out-of-time split: "
-        "all cases arrive inside ten days while running a median of 7.5,\n"
-        "so every boundary is straddled. Its curve is therefore compared "
-        "against UCI under the same random protocol, not against the honest one.",
-        fontsize=8.6, y=1.06, x=0.01, ha="left", color="#495057",
-    )
+    ax.grid(alpha=0.25)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
     fig.tight_layout()
-    fig.savefig(REP / "crosslog_comparison.png", dpi=160, bbox_inches="tight")
-    print(f"wrote {REP / 'crosslog_comparison.png'}")
+    fig.savefig(REP / "split_protocol.png", dpi=160)
+    print(f"wrote {REP / 'split_protocol.png'}")
+
+
+def figure_decision() -> None:
+    """Saving from acting at k, which is what 'how early' is read from."""
+    d = pd.read_csv(ART / "uci_servicenow/agg/decision_by_k.csv")
+    fig, ax = plt.subplots(figsize=(7.4, 4.6))
+    for (name, g), color in zip(d.groupby("cost", sort=False), (C_VAR, C_FIXED, C_BASE)):
+        ax.plot(g["k"], 100 * g["saving"], "o-", color=color, lw=2,
+                label=f"{name}: escalating costs {g['cost_ratio'].iloc[0]:.2f} of a breach")
+        ax.fill_between(g["k"], 100 * g["saving_lo"], 100 * g["saving_hi"], color=color, alpha=0.15)
+    ax.axhline(0, color="#495057", lw=1)
+    ax.set_title("What deciding at event k saves over the better of\n"
+                 "escalating everything or nothing (95% interval)", fontsize=10.5, loc="left")
+    ax.set_xlabel("events observed when the decision is made")
+    ax.set_ylabel("cost saved, %")
+    ax.legend(fontsize=8.5)
+    ax.grid(alpha=0.25)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(REP / "decision_by_k.png", dpi=160)
+    print(f"wrote {REP / 'decision_by_k.png'}")
 
 
 def figure_encoding() -> None:
@@ -140,7 +132,7 @@ def figure_encoding() -> None:
     pairs = [
         ("UCI ServiceNow (out-of-time split)", "uci_servicenow/agg_logreg",
          "uci_servicenow/index", "uci_servicenow/agg"),
-        ("BPI 2013 (random split)", "bpi2013/agg_logreg", "bpi2013/index", "bpi2013/agg"),
+        ("BPI 2013 (random split, unbiased cohort)", "bpi2013/agg_logreg", "bpi2013/index", "bpi2013/agg"),
     ]
     f = lambda d: d[d["cohort"] == "fixed"].sort_values("k")  # noqa: E731
 
@@ -159,62 +151,44 @@ def figure_encoding() -> None:
         ax.set_xlabel("prefix length k")
         ax.grid(alpha=0.25)
         ax.set_ylim(0.5, 1.0)
-        ax.legend(fontsize=8.5, loc="lower right")
+        ax.legend(fontsize=8.5, loc="upper left")
         for s in ("top", "right"):
             ax.spines[s].set_visible(False)
     axes[0].set_ylabel("ROC-AUC, fixed cohort")
 
-    fig.suptitle(
-        "Encoding comparison, learner held fixed. On UCI the two encodings are within noise of "
-        "each other; on BPI index encoding loses badly,\nbecause pure index encoding carries only "
-        "static and per-position attributes and discards the running aggregates BPI's signal lives in.\n"
-        "Changing the learner moves the curve more than changing the encoding does.",
-        fontsize=8.6, y=1.09, x=0.01, ha="left", color="#495057",
-    )
     fig.tight_layout()
     fig.savefig(REP / "encoding_comparison.png", dpi=160, bbox_inches="tight")
     print(f"wrote {REP / 'encoding_comparison.png'}")
 
 
 def table(leaky: dict) -> None:
-    uci_t, m_t = _load("uci_servicenow/agg")
-    uci_r, m_r = _load("uci_servicenow/agg_randomsplit")
-    bpi, m_b = _load("bpi2013/agg")
-    f = lambda d: d[d["cohort"] == "fixed"].sort_values("k")  # noqa: E731
-
-    uci_al, _ = _load("uci_servicenow/agg_logreg")
-    uci_ix, _ = _load("uci_servicenow/index")
-    bpi_al, _ = _load("bpi2013/agg_logreg")
-    bpi_ix, _ = _load("bpi2013/index")
-
-    rows = [
-        ("UCI", "As shipped: leaky features, random split, selected on test",
-         "one row per completed incident", leaky["roc_auc"]),
-        ("UCI", "Prefix-based, out-of-time, case decision at k=1",
-         "one decision per ticket, first event", m_t["test_case_level_at_k1"]["auc"]),
-        ("UCI", "Prefix-based, out-of-time, fixed cohort k=1",
-         "long cases only, first event", float(f(uci_t).iloc[0]["auc"])),
-        ("UCI", "Prefix-based, out-of-time, fixed cohort k=8",
-         "same cases, eight events", float(f(uci_t).iloc[-1]["auc"])),
-        ("UCI", "Same, but random case split (ablation)",
-         "price of honest evaluation, k=1", float(f(uci_r).iloc[0]["auc"])),
-        ("BPI 2013", "Prefix-based, random split, fixed cohort k=1",
-         "no out-of-time split possible", float(f(bpi).iloc[0]["auc"])),
-        ("BPI 2013", "Prefix-based, random split, fixed cohort k=12",
-         "curve is flat: signal is present at intake", float(f(bpi).iloc[-1]["auc"])),
-        ("UCI", "Encoding control: aggregation + logreg, k=8",
-         "learner held fixed", float(f(uci_al).iloc[-1]["auc"])),
-        ("UCI", "Encoding control: index + logreg, k=8",
-         "learner held fixed -- within noise of aggregation", float(f(uci_ix).iloc[-1]["auc"])),
-        ("BPI 2013", "Encoding control: aggregation + logreg, k=12",
-         "learner held fixed", float(f(bpi_al).iloc[-1]["auc"])),
-        ("BPI 2013", "Encoding control: index + logreg, k=12",
-         "index drops the running aggregates BPI depends on", float(f(bpi_ix).iloc[-1]["auc"])),
+    f = lambda rel, i: float(  # noqa: E731
+        _load(rel)[0].query("cohort == 'fixed'").sort_values("k").iloc[i]["auc"]
+    )
+    pw = lambda rel: _load(rel)[1]["test_variable_cohort"]["prefix_weighted_auc"]  # noqa: E731
+    rows = [("UCI", "v1 as shipped: whole-trace features, random split",
+             "one row per finished incident", leaky["roc_auc"])]
+    for log, d in (("UCI", "uci_servicenow"), ("BPI 2013", "bpi2013")):
+        k_max = _load(f"{d}/agg")[1]["k_max"]
+        rows += [
+            (log, "headline, all prefixes", "prefix-weighted", pw(f"{d}/agg")),
+            (log, "original recipe, all prefixes", "prefix-weighted", pw(f"{d}/agg_original")),
+            (log, "headline, one decision per ticket at k=1", "every test incident",
+             _load(f"{d}/agg")[1]["test_case_level_at_k1"]["auc"]),
+            (log, "headline, fixed cohort k=1", "long incidents only", f(f"{d}/agg", 0)),
+            (log, f"headline, fixed cohort k={k_max}", "same incidents", f(f"{d}/agg", -1)),
+            (log, f"control: aggregation + logreg, k={k_max}", "fixed cohort", f(f"{d}/agg_logreg", -1)),
+            (log, f"control: index + logreg, k={k_max}", "fixed cohort", f(f"{d}/index", -1)),
+        ]
+    rows += [
+        ("UCI", "headline recipe, random split, fixed cohort k=1", "ablation: optimistic protocol",
+         f("uci_servicenow/agg_randomsplit", 0)),
+        ("UCI", "headline recipe, random split, fixed cohort k=8", "ablation: optimistic protocol",
+         f("uci_servicenow/agg_randomsplit", -1)),
     ]
     t = pd.DataFrame(rows, columns=["log", "arm", "what it measures", "ROC-AUC"])
     t["ROC-AUC"] = t["ROC-AUC"].round(4)
     t.to_csv(REP / "headline_comparison.csv", index=False)
-    print(f"wrote {REP / 'headline_comparison.csv'}\n")
     print(t.to_string(index=False))
 
 
@@ -222,7 +196,8 @@ def main() -> None:
     REP.mkdir(exist_ok=True)
     leaky = json.loads((ART / "baseline_leaky" / "metrics.json").read_text())
     figure_uci(leaky)
-    figure_crosslog()
+    figure_split_protocol()
+    figure_decision()
     figure_encoding()
     table(leaky)
 

@@ -1,18 +1,36 @@
 {
   "log": "uci_servicenow",
   "model": "PrefixGRU",
-  "n_parameters": 31526,
+  "n_parameters": 28603,
   "seeds": 5,
-  "val_auc_mean": 0.8349476342626361,
-  "val_auc_std": 0.002949152545863234,
-  "test_auc_mean": 0.7881341926084194,
-  "test_auc_std": 0.008361679868473772,
-  "test_auc_ensemble": 0.802827840809546,
-  "comparison": {
-    "baseline": "agg_tuned",
-    "gru_minus_baseline_mean": -0.03538626418782351,
-    "inside_baseline_ci_at_all_k": false,
-    "n_k_inside": 6,
-    "n_k_total": 8
+  "measure": "prefix-weighted AUC, variable cohort",
+  "test_auc_by_seed": [
+    0.7430542848280215,
+    0.761552146401534,
+    0.7560893579411413,
+    0.7384581798483224,
+    0.742349482269212
+  ],
+  "test_auc_mean": 0.7483006902576463,
+  "test_auc_std": 0.009950893073344576,
+  "test_auc_seed_average": 0.7622705940355932,
+  "tabular_auc": 0.786375646391009,
+  "blend_auc": 0.7864662716556194,
+  "blend_weights": {
+    "w_early": 0.0,
+    "w_late": 0.1,
+    "mean_gain": 0.00015930026686927778,
+    "worst_change": -0.0018994878190008446,
+    "late_from": 3,
+    "tabular_by_split": [
+      0.7138262964387782,
+      0.7906470549036544,
+      0.8323958352197942
+    ],
+    "gru_by_split": [
+      0.6953065966028191,
+      0.7030201897419468,
+      0.7533181939243259
+    ]
   }
 }

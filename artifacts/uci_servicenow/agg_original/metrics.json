@@ -1,0 +1,92 @@
+{
+  "run_at": "2026-12-25T20:09:03",
+  "log": "uci_servicenow",
+  "encoding": "agg",
+  "selected_model": "xgboost",
+  "bucketing": "single",
+  "recipe": {
+    "learner": "xgboost",
+    "class_weight": true,
+    "case_weight": false,
+    "open_cases": false,
+    "arrivals": true,
+    "params": {}
+  },
+  "seeds": [
+    42,
+    43,
+    44,
+    45,
+    46
+  ],
+  "k_max": 8,
+  "n_cases_total": 23102,
+  "n_cases_dense_window": 22828,
+  "n_prefixes_total": 80483,
+  "n_cases_dropped_all_terminal": 1816,
+  "breach_rate_dropped_cases": 0.16299559471365638,
+  "breach_rate_kept_cases": 0.38174184053328714,
+  "split_mode": "temporal",
+  "split": {
+    "n_train_cases": 9602,
+    "n_val_cases": 2881,
+    "n_calib_cases": 1920,
+    "n_test_cases": 5707,
+    "test_boundary": "2016-05-05 15:00:15",
+    "calib_mode": "random",
+    "n_dropped_straddling": {
+      "modelling_period": 2718
+    }
+  },
+  "label_construction": {
+    "n_sentinel_events_dropped": 5,
+    "n_cases_full": 24918,
+    "n_cases_dropped_all_terminal": 1816,
+    "breach_rate_dropped": 0.16299559471365638,
+    "breach_rate_kept": 0.38174184053328714,
+    "spec_name": "uci_servicenow",
+    "kind": "flag"
+  },
+  "start_date_auc_by_fold": {
+    "train": 0.7845669119311358,
+    "val": 0.784933030655939,
+    "calib": 0.8040843180849291,
+    "test": 0.5008179260297786
+  },
+  "prefixes_past_deadline": null,
+  "base_rate_by_fold": {
+    "train": 0.5635882234437506,
+    "val": 0.5761728042630127,
+    "calib": 0.5831530362036637,
+    "test": 0.39607430774623203
+  },
+  "breach_rate_by_fold_cases": {
+    "train": 0.4060612372422412,
+    "val": 0.426240888580354,
+    "calib": 0.41302083333333334,
+    "test": 0.23199579463816367
+  },
+  "test_variable_cohort": {
+    "prefix_weighted_auc": 0.7723203644220529,
+    "prefix_weighted_ap": 0.6842942466015336,
+    "n_prefix_rows": 17118
+  },
+  "test_fixed_cohort": {
+    "prefix_weighted_auc": 0.7453910397370116,
+    "prefix_weighted_ap": 0.8859369194337019,
+    "n_prefix_rows": 3824
+  },
+  "test_case_level_at_k1": {
+    "at_k": 1,
+    "n_cases": 5707,
+    "base_rate": 0.23199579463816367,
+    "auc": 0.7627610418721607,
+    "ap": 0.4922709956825212
+  },
+  "including_cases_running_at_boundary": {
+    "n_running_cases": 705,
+    "n_running_prefixes": 1948,
+    "prefix_weighted_auc_test_only": 0.7723203644220528,
+    "prefix_weighted_auc_with_running": 0.7984545134383834
+  }
+}

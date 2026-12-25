@@ -1,9 +1,7 @@
 {
-  "run_id": "a0bf2efb68",
-  "run_at": "2026-09-04T19:12:08",
+  "run_at": "2026-12-25T20:09:24",
   "log": "uci_servicenow",
   "encoding": "index",
-  "learner_forced": null,
   "selected_model": "logreg (fixed per bucket)",
   "bucketing": "prefix_length",
   "buckets_fitted": [
@@ -16,20 +14,20 @@
     7,
     8
   ],
-  "buckets_skipped": [],
   "raw_columns_by_bucket": {
-    "1": 25,
-    "2": 33,
-    "3": 41,
-    "4": 49,
-    "5": 57,
-    "6": 65,
-    "7": 73,
-    "8": 81
+    "1": 24,
+    "2": 32,
+    "3": 40,
+    "4": 48,
+    "5": 56,
+    "6": 64,
+    "7": 72,
+    "8": 80
   },
   "k_max": 8,
   "n_cases_total": 23102,
   "n_cases_dense_window": 22828,
+  "n_prefixes_total": 80483,
   "n_cases_dropped_all_terminal": 1816,
   "breach_rate_dropped_cases": 0.16299559471365638,
   "breach_rate_kept_cases": 0.38174184053328714,
@@ -51,30 +49,44 @@
     "n_cases_dropped_all_terminal": 1816,
     "breach_rate_dropped": 0.16299559471365638,
     "breach_rate_kept": 0.38174184053328714,
-    "spec_name": "uci_servicenow"
+    "spec_name": "uci_servicenow",
+    "kind": "flag"
   },
-  "test_prefixes_already_past_deadline": null,
+  "start_date_auc_by_fold": {
+    "train": 0.7845669119311358,
+    "val": 0.784933030655939,
+    "calib": 0.8040843180849291,
+    "test": 0.5008179260297786
+  },
+  "prefixes_past_deadline": null,
   "base_rate_by_fold": {
     "train": 0.5635882234437506,
     "val": 0.5761728042630127,
     "calib": 0.5831530362036637,
     "test": 0.39607430774623203
   },
+  "breach_rate_by_fold_cases": {
+    "train": 0.4060612372422412,
+    "val": 0.426240888580354,
+    "calib": 0.41302083333333334,
+    "test": 0.23199579463816367
+  },
   "test_variable_cohort": {
-    "prefix_weighted_auc": 0.7729990222328149,
-    "prefix_weighted_ap": 0.6777520131387479,
+    "prefix_weighted_auc": 0.7658475568462071,
+    "prefix_weighted_ap": 0.6718104165717222,
     "n_prefix_rows": 17118
   },
   "test_fixed_cohort": {
-    "prefix_weighted_auc": 0.7174540769862953,
-    "prefix_weighted_ap": 0.8698769518931636,
+    "prefix_weighted_auc": 0.7064869727460519,
+    "prefix_weighted_ap": 0.8653277821108224,
     "n_prefix_rows": 3824
   },
   "test_case_level_at_k1": {
     "at_k": 1,
     "n_cases": 5707,
     "base_rate": 0.23199579463816367,
-    "auc": 0.7773549859281913,
-    "ap": 0.4939022847148993
-  }
+    "auc": 0.7689074203889926,
+    "ap": 0.4826891255763792
+  },
+  "including_cases_running_at_boundary": null
 }

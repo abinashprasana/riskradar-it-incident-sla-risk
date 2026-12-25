@@ -4,8 +4,8 @@ The headline question is not "how accurate is the model" but "how early in an
 incident's life can a reliable decision be made".  That is answered by scoring
 each prefix length k separately.
 
-One trap governs the whole module.  In the UCI log the base rate climbs from
-0.382 at k=1 to 0.818 at k=8, purely because short cases exhaust and the
+One trap governs the whole module.  In the UCI test period the base rate climbs
+from 0.232 at k=1 to 0.730 at k=8, purely because short cases exhaust and the
 survivors are the long, breach-prone ones.  A curve computed over "all prefixes
 available at k" therefore improves with k even for a model that learned
 nothing.  So every curve is reported two ways:
@@ -127,6 +127,95 @@ def expected_calibration_error(y, p, bins: int = 10) -> dict:
     return {"ece": float(ece), "mce": float(mce), "bias": float(bias), "n": int(len(y))}
 
 
+def debiased_calibration_error(y, p, bins: int = 15) -> float:
+    """Root-mean-square calibration error, equal-mass bins, bias removed.
+
+    Binned ECE is inflated by sampling noise: even a perfect model scores above
+    zero, and the smaller the sample the higher it goes. That matters when the
+    same measure is compared between 5,707 rows at k=1 and 478 at k=8. Equal-mass
+    bins (Roelofs et al., AISTATS 2022) and subtracting each bin's variance
+    (Kumar, Liang & Ma, NeurIPS 2019, definition 5.2) remove most of that.
+    """
+    y = np.asarray(y, dtype=float)
+    p = np.asarray(p, dtype=float)
+    if len(y) < 2:
+        return float("nan")
+    order = np.argsort(p, kind="stable")
+    sq = 0.0
+    for idx in np.array_split(order, min(bins, len(y) // 2)):
+        n, obs = len(idx), y[idx].mean()
+        sq += n / len(y) * ((p[idx].mean() - obs) ** 2 - obs * (1 - obs) / (n - 1))
+    return float(np.sqrt(max(sq, 0.0)))
+
+
+def prefix_weighted_auc(y, p, k) -> float:
+    """AUC per prefix length, averaged by how many prefixes each length has.
+
+    The benchmark summary of Teinemaa et al. (2019). Pooling every row into one
+    AUC instead rewards a model for knowing that longer cases breach more.
+    """
+    y, p, k = np.asarray(y), np.asarray(p), np.asarray(k)
+    total = weight = 0.0
+    for kk in np.unique(k):
+        m = k == kk
+        a = fast_auc(y[m], p[m])
+        if a == a:
+            total += a * m.sum()
+            weight += m.sum()
+    return float(total / weight) if weight else float("nan")
+
+
+def paired_auc_difference(
+    df: pd.DataFrame, a: str, b: str, n_boot: int = 1000, seed: int = 42
+) -> pd.DataFrame:
+    """AUC of column `a` minus column `b` on identical rows, with intervals.
+
+    Cases are resampled, not rows, because a case's prefixes are not independent
+    observations. Both models are scored on the same resample, so what they
+    share cancels; asking whether one model's AUC falls inside the other's
+    interval does not do that and misses real differences.
+
+    One row per k plus `k == 0` for the prefix-weighted average. `p_a_better` is
+    the share of resamples where `a` wins.
+    """
+    df = df.sort_values(["case_id", "k"])
+    codes, cases = pd.factorize(df["case_id"])
+    y = df["y"].to_numpy(dtype=np.int8)
+    k = df["k"].to_numpy()
+    pa, pb = df[a].to_numpy(dtype=float), df[b].to_numpy(dtype=float)
+    ks = np.unique(k)
+    rows_of = {kk: np.flatnonzero(k == kk) for kk in ks}
+
+    def diffs(count: np.ndarray | None) -> np.ndarray:
+        out, w = [], []
+        for kk in ks:
+            r = rows_of[kk]
+            if count is not None:
+                r = np.repeat(r, count[codes[r]])
+            out.append(fast_auc(y[r], pa[r]) - fast_auc(y[r], pb[r]))
+            w.append(len(r))
+        d, w = np.array(out), np.array(w, dtype=float)
+        ok = ~np.isnan(d)
+        return np.append(np.average(d[ok], weights=w[ok]) if ok.any() else np.nan, d)
+
+    point = diffs(None)
+    rng = np.random.default_rng(seed)
+    n = len(cases)
+    boots = np.array(
+        [diffs(np.bincount(rng.integers(0, n, n), minlength=n)) for _ in range(n_boot)]
+    )
+    lo, hi = np.nanpercentile(boots, [2.5, 97.5], axis=0)
+    return pd.DataFrame(
+        {
+            "k": np.append(0, ks),
+            "auc_a_minus_b": point,
+            "lo": lo,
+            "hi": hi,
+            "p_a_better": np.nanmean(boots > 0, axis=0),
+        }
+    )
+
+
 def per_prefix_metrics(
     y: pd.Series,
     p: np.ndarray,
@@ -165,6 +254,7 @@ def per_prefix_metrics(
                 "brier": float(brier_score_loss(g["y"], g["p"])),
                 "ece": cal["ece"],
                 "bias": cal["bias"],
+                "rmsce_debiased": debiased_calibration_error(g["y"], g["p"]),
                 "precision": float(precision_score(g["y"], pred, zero_division=0)),
                 "recall": float(recall_score(g["y"], pred, zero_division=0)),
                 "f1": float(f1_score(g["y"], pred, zero_division=0)),

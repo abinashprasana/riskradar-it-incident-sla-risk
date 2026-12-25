@@ -7,9 +7,9 @@ the alarm-based framing of Fahrenkrog-Petersen, Tax, Teinemaa, Dumas, de Leoni,
 Maggi & Weidlich, "Fire Now, Fire Later", Knowledge and Information Systems
 64(2), 559-587, 2022.
 
-The alarm fires **once per case**, at the first prefix where the score crosses
-the threshold, and monitoring then stops. That matters: a per-prefix threshold
-would let one incident raise eight alarms, which is not how a queue works.
+The alarm fires **once per case** and monitoring then stops. A per-prefix
+threshold would let one incident raise eight alarms, which is not how a queue
+works.
 
     never fires, no breach   0
     never fires, breach      c_breach
@@ -20,14 +20,26 @@ would let one incident raise eight alarms, which is not how a queue works.
 It is a stated assumption, not a measured quantity -- this log records no
 interventions, so nothing here can estimate it. The sweep exists precisely
 because that number is unknown.
+
+Two extensions from the same paper are available through `Policy`: a different
+threshold for early and late prefixes, and a firing delay that waits for several
+consecutive scores over the threshold before trusting them.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import product
 
 import numpy as np
 import pandas as pd
+
+# Both trivial policies are inside the search. Without NEVER, a tuner told that
+# escalating costs more than it saves still has to pick some threshold that
+# fires, and its loss says nothing about the model.
+ALWAYS = 0.0
+NEVER = 1.01
+TAU_GRID = np.concatenate([[ALWAYS], np.arange(0.02, 1.0, 0.02).round(2), [NEVER]])
 
 
 @dataclass(frozen=True)
@@ -52,46 +64,96 @@ class CostModel:
             return float("inf")
         return self.ratio / self.effectiveness
 
-
-def first_alarm(scored: pd.DataFrame, threshold: float) -> pd.DataFrame:
-    """One row per case: whether an alarm fired, and at which prefix.
-
-    `scored` needs `case_id`, `k`, `y`, `p`.
-    """
-    df = scored.sort_values(["case_id", "k"])
-    fired = df[df["p"] >= threshold].groupby("case_id").first()
-    out = df.groupby("case_id").agg(y=("y", "first"), n_k=("k", "size"))
-    out["fired_k"] = fired["k"].reindex(out.index)
-    out["fired"] = out["fired_k"].notna()
-    return out
+    def per_case(self, fired: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return np.where(
+            fired,
+            self.c_intervene + np.where(y, (1 - self.effectiveness) * self.c_breach, 0.0),
+            np.where(y, self.c_breach, 0.0),
+        )
 
 
-def evaluate_alarm(scored: pd.DataFrame, threshold: float, cost: CostModel) -> dict:
-    a = first_alarm(scored, threshold)
-    y = a["y"].to_numpy().astype(bool)
-    fired = a["fired"].to_numpy()
+@dataclass(frozen=True)
+class Policy:
+    """Fire when `delay` consecutive scores reach the threshold for their k."""
 
-    per_case = np.where(
-        fired,
-        cost.c_intervene + np.where(y, (1 - cost.effectiveness) * cost.c_breach, 0.0),
-        np.where(y, cost.c_breach, 0.0),
+    tau: float
+    tau_late: float | None = None
+    late_from: int | None = None
+    delay: int = 1
+
+    def thresholds(self, k_max: int) -> np.ndarray:
+        t = np.full(k_max, self.tau, dtype=float)
+        if self.tau_late is not None:
+            t[self.late_from - 1 :] = self.tau_late
+        return t
+
+
+@dataclass(frozen=True)
+class ScoreTable:
+    """Scores as cases x k, NaN where a case never reached that length."""
+
+    p: np.ndarray
+    y: np.ndarray
+    case_ids: np.ndarray
+
+    @classmethod
+    def build(cls, scored: pd.DataFrame) -> "ScoreTable":
+        k_max = int(scored["k"].max())
+        wide = scored.pivot(index="case_id", columns="k", values="p")
+        wide = wide.reindex(columns=range(1, k_max + 1))
+        y = scored.groupby("case_id")["y"].first().reindex(wide.index)
+        return cls(wide.to_numpy(dtype=float), y.to_numpy().astype(bool), wide.index.to_numpy())
+
+    def fired_at(self, policy: Policy) -> np.ndarray:
+        """k at which each case's alarm fires, 0 if it never does."""
+        with np.errstate(invalid="ignore"):
+            over = self.p >= policy.thresholds(self.p.shape[1])
+        run = over
+        for lag in range(1, policy.delay):
+            shifted = np.zeros_like(over)
+            shifted[:, lag:] = over[:, :-lag]
+            run = run & shifted
+        return np.where(run.any(axis=1), run.argmax(axis=1) + 1, 0)
+
+
+def _table(scored: pd.DataFrame | ScoreTable) -> ScoreTable:
+    return scored if isinstance(scored, ScoreTable) else ScoreTable.build(scored)
+
+
+def _policy(rule: float | Policy) -> Policy:
+    return rule if isinstance(rule, Policy) else Policy(float(rule))
+
+
+def first_alarm(scored: pd.DataFrame | ScoreTable, rule: float | Policy) -> pd.DataFrame:
+    """One row per case: whether an alarm fired, and at which prefix."""
+    t = _table(scored)
+    k = t.fired_at(_policy(rule))
+    return pd.DataFrame(
+        {"y": t.y.astype(int), "fired_k": np.where(k > 0, k, np.nan), "fired": k > 0},
+        index=pd.Index(t.case_ids, name="case_id"),
     )
+
+
+def evaluate_alarm(
+    scored: pd.DataFrame | ScoreTable, rule: float | Policy, cost: CostModel
+) -> dict:
+    t, policy = _table(scored), _policy(rule)
+    k = t.fired_at(policy)
+    fired, y = k > 0, t.y
     return {
-        "threshold": float(threshold),
-        "n_cases": int(len(a)),
+        "threshold": policy.tau,
+        "n_cases": int(len(y)),
         "alarm_rate": float(fired.mean()),
-        "mean_cost": float(per_case.mean()),
-        "mean_alarm_k": float(a.loc[a["fired"], "fired_k"].mean()) if fired.any() else float("nan"),
+        "mean_cost": float(cost.per_case(fired, y).mean()),
+        "mean_alarm_k": float(k[fired].mean()) if fired.any() else float("nan"),
         "recall": float(fired[y].mean()) if y.any() else float("nan"),
         "precision": float(y[fired].mean()) if fired.any() else float("nan"),
     }
 
 
-def baselines(scored: pd.DataFrame, cost: CostModel) -> dict:
+def baselines(scored: pd.DataFrame | ScoreTable, cost: CostModel) -> dict:
     """The two trivial policies any threshold must beat to be worth having."""
-    a = first_alarm(scored, threshold=2.0)  # unreachable, so nothing fires
-    y = a["y"].to_numpy().astype(bool)
-    prevalence = float(y.mean())
+    prevalence = float(_table(scored).y.mean())
     return {
         "never_alarm": prevalence * cost.c_breach,
         "always_alarm_at_k1": cost.c_intervene
@@ -100,21 +162,119 @@ def baselines(scored: pd.DataFrame, cost: CostModel) -> dict:
     }
 
 
+def flexible_policies(k_max: int) -> list[Policy]:
+    """Early/late thresholds crossed with a firing delay, plus every plain one."""
+    coarse = np.concatenate([[ALWAYS], np.arange(0.05, 1.0, 0.05).round(2), [NEVER]])
+    plain = [Policy(float(t), delay=d) for t, d in product(TAU_GRID, (1, 2, 3))]
+    split = [
+        Policy(float(a), float(b), s, d)
+        for s, d in product(range(2, min(k_max, 6) + 1), (1, 2, 3))
+        for a, b in product(coarse, coarse)
+        if a != b
+    ]
+    return plain + split
+
+
+class Tuner:
+    """Finds the cheapest policy on a tuning fold, for any cost model.
+
+    Which cases a policy fires on does not depend on costs, so each policy is
+    applied once and every cost cell is then a dot product.
+    """
+
+    def __init__(self, scored: pd.DataFrame | ScoreTable, policies: list[Policy]):
+        t = _table(scored)
+        self.policies = policies
+        fired = np.array([t.fired_at(p) > 0 for p in policies])
+        n = len(t.y)
+        self.hit = (fired & t.y).sum(axis=1) / n
+        self.false = (fired & ~t.y).sum(axis=1) / n
+        self.miss = (~fired & t.y).sum(axis=1) / n
+
+    def costs(self, cost: CostModel) -> np.ndarray:
+        return (
+            (self.hit + self.false) * cost.c_intervene
+            + self.hit * (1 - cost.effectiveness) * cost.c_breach
+            + self.miss * cost.c_breach
+        )
+
+    def best(self, cost: CostModel) -> Policy:
+        return self.policies[int(np.argmin(self.costs(cost).round(12)))]
+
+
 def optimise_threshold(
-    scored: pd.DataFrame,
+    scored: pd.DataFrame | ScoreTable,
     cost: CostModel,
     grid: np.ndarray | None = None,
 ) -> tuple[float, pd.DataFrame]:
-    """Grid-search the firing threshold that minimises expected cost per case.
+    """Grid-search the single firing threshold that minimises cost per case.
 
     Must be run on the validation fold. Choosing it on test would make the
     reported saving a best-of-N, which is the error this project exists to
     avoid repeating.
     """
-    grid = np.arange(0.02, 1.0, 0.02) if grid is None else grid
-    rows = [evaluate_alarm(scored, t, cost) for t in grid]
-    df = pd.DataFrame(rows)
+    grid = TAU_GRID if grid is None else grid
+    t = _table(scored)
+    df = pd.DataFrame([evaluate_alarm(t, x, cost) for x in grid])
     return float(df.loc[df["mean_cost"].idxmin(), "threshold"]), df
+
+
+def saving_interval(
+    scored: pd.DataFrame | ScoreTable,
+    rule: float | Policy,
+    cost: CostModel,
+    n_boot: int = 1000,
+    seed: int = 42,
+) -> tuple[float, float, float]:
+    """Saving against the better trivial policy, with a 95% case bootstrap.
+
+    The better trivial policy is re-chosen inside each resample. Fixing it in
+    advance would understate how strong the alternative is.
+    """
+    t = _table(scored)
+    mine = cost.per_case(t.fired_at(_policy(rule)) > 0, t.y)
+    never = cost.per_case(np.zeros(len(t.y), dtype=bool), t.y)
+    always = cost.per_case(np.ones(len(t.y), dtype=bool), t.y)
+
+    def saving(rows) -> float:
+        base = min(never[rows].mean(), always[rows].mean())
+        return 1 - mine[rows].mean() / base if base > 0 else float("nan")
+
+    rng = np.random.default_rng(seed)
+    n = len(t.y)
+    boots = [saving(rng.integers(0, n, n)) for _ in range(n_boot)]
+    lo, hi = np.nanpercentile(boots, [2.5, 97.5])
+    return float(saving(slice(None))), float(lo), float(hi)
+
+
+def decision_value_by_k(
+    scored_val: pd.DataFrame,
+    scored_test: pd.DataFrame,
+    cost: CostModel,
+    n_boot: int = 1000,
+) -> pd.DataFrame:
+    """What the model is worth if the escalate/leave decision is made at k.
+
+    For every prefix length: tune one threshold on validation cases that reached
+    k, apply it to test cases that reached k, and compare with the better of
+    escalating all of them or none. This is what "how early can you act on it"
+    means once it has to be computed rather than read off a curve.
+    """
+    rows = []
+    for k in sorted(scored_test["k"].unique()):
+        v = scored_val[scored_val["k"] == k].assign(k=1)
+        t = scored_test[scored_test["k"] == k].assign(k=1)
+        tau, _ = optimise_threshold(v, cost)
+        saving, lo, hi = saving_interval(t, tau, cost, n_boot=n_boot)
+        rows.append({"k": int(k), "n": len(t), "breach_rate": float(t["y"].mean()),
+                     "tau": tau, "saving": saving, "saving_lo": lo, "saving_hi": hi})
+    return pd.DataFrame(rows)
+
+
+def earliest_actionable_k(by_k: pd.DataFrame) -> int | None:
+    """First k from which the saving is above zero with 95% confidence."""
+    ok = by_k.loc[by_k["saving_lo"] > 0, "k"]
+    return int(ok.min()) if len(ok) else None
 
 
 def sweep(
@@ -122,6 +282,7 @@ def sweep(
     scored_test: pd.DataFrame,
     ratios=(0.02, 0.05, 0.10, 0.20, 0.50, 1.00),
     effectivenesses=(0.2, 0.5, 0.8, 1.0),
+    n_boot: int = 1000,
 ) -> pd.DataFrame:
     """Tune on val and apply to test, across the cost assumptions.
 
@@ -130,26 +291,41 @@ def sweep(
     driven by the assumption rather than by the model, and that should be
     visible rather than hidden behind one chosen operating point.
     """
+    val, test = ScoreTable.build(scored_val), ScoreTable.build(scored_test)
+    plain = Tuner(val, [Policy(float(t)) for t in TAU_GRID])
+    flexible = Tuner(val, flexible_policies(val.p.shape[1]))
+
     rows = []
-    for r in ratios:
-        for e in effectivenesses:
-            cost = CostModel(c_intervene=r * 10.0, c_breach=10.0, effectiveness=e)
-            tau, _ = optimise_threshold(scored_val, cost)
-            test_at_tau = evaluate_alarm(scored_test, tau, cost)
-            base = baselines(scored_test, cost)
-            best_trivial = min(base["never_alarm"], base["always_alarm_at_k1"])
-            rows.append({
-                "cost_ratio": r,
-                "effectiveness": e,
-                "tau_star": tau,
-                "break_even_p": cost.break_even_threshold(),
-                "test_mean_cost": test_at_tau["mean_cost"],
-                "best_trivial_cost": best_trivial,
-                "saving_vs_trivial": 1 - test_at_tau["mean_cost"] / best_trivial
-                if best_trivial > 0 else float("nan"),
-                "alarm_rate": test_at_tau["alarm_rate"],
-                "mean_alarm_k": test_at_tau["mean_alarm_k"],
-                "recall": test_at_tau["recall"],
-                "precision": test_at_tau["precision"],
-            })
+    for r, e in product(ratios, effectivenesses):
+        cost = CostModel(c_intervene=r * 10.0, c_breach=10.0, effectiveness=e)
+        policy = plain.best(cost)
+        at_test = evaluate_alarm(test, policy, cost)
+        base = baselines(test, cost)
+        saving, lo, hi = saving_interval(test, policy, cost, n_boot)
+        flex = flexible.best(cost)
+        f_saving, f_lo, f_hi = saving_interval(test, flex, cost, n_boot)
+        half, _, _ = saving_interval(test, 0.5, cost, n_boot=1)
+        rows.append({
+            "cost_ratio": r,
+            "effectiveness": e,
+            "tau_star": policy.tau,
+            "break_even_p": cost.break_even_threshold(),
+            "test_mean_cost": at_test["mean_cost"],
+            "best_trivial_cost": min(base["never_alarm"], base["always_alarm_at_k1"]),
+            "saving_vs_trivial": saving,
+            "saving_lo": lo,
+            "saving_hi": hi,
+            "saving_at_half": half,
+            "alarm_rate": at_test["alarm_rate"],
+            "mean_alarm_k": at_test["mean_alarm_k"],
+            "recall": at_test["recall"],
+            "precision": at_test["precision"],
+            "flex_tau": flex.tau,
+            "flex_tau_late": flex.tau_late,
+            "flex_late_from": flex.late_from,
+            "flex_delay": flex.delay,
+            "flex_saving": f_saving,
+            "flex_saving_lo": f_lo,
+            "flex_saving_hi": f_hi,
+        })
     return pd.DataFrame(rows)

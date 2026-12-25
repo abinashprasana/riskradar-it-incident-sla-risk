@@ -1,20 +1,6 @@
 {
   "eps=0.2": {
-    "epsilon": 0.2,
     "nominal_coverage": 0.8,
-    "pooled_bins": [
-      6,
-      7,
-      8
-    ],
-    "quantile_by_bin": {
-      "1": 0.50055,
-      "2": 0.52011,
-      "3": 0.50681,
-      "4": 0.45259,
-      "5": 0.43163,
-      "6": 0.31504
-    },
     "n_by_bin": {
       "1": 1920,
       "2": 1423,
@@ -23,24 +9,37 @@
       "5": 613,
       "6": 1100
     },
-    "overall_coverage": 0.7187755578922771
+    "standard": {
+      "coverage": 0.7604276200490712,
+      "coverage_breach": 0.5081120943952803,
+      "coverage_no_breach": 0.9259044302573032,
+      "mean_set_size": 1.0241266503096156,
+      "decided_rate": 0.9349807220469681
+    },
+    "label_conditional": {
+      "coverage": 0.76621100595864,
+      "coverage_breach": 0.5886430678466077,
+      "coverage_no_breach": 0.8826658928225962,
+      "mean_set_size": 1.056373408108424,
+      "decided_rate": 0.9204930482533006
+    },
+    "adaptive": {
+      "coverage": 0.7302839116719243,
+      "coverage_breach": 0.7061946902654868,
+      "coverage_no_breach": 0.7460824143934998,
+      "mean_set_size": 1.350099310667134,
+      "decided_rate": 0.2081434747049889
+    },
+    "adaptive_no_delay": {
+      "coverage": 0.806869961444094,
+      "coverage_breach": 0.5997050147492625,
+      "coverage_no_breach": 0.942735538788934,
+      "mean_set_size": 1.119640144876738,
+      "decided_rate": 0.8659890174085758
+    }
   },
   "eps=0.1": {
-    "epsilon": 0.1,
     "nominal_coverage": 0.9,
-    "pooled_bins": [
-      6,
-      7,
-      8
-    ],
-    "quantile_by_bin": {
-      "1": 0.6564,
-      "2": 0.67765,
-      "3": 0.67753,
-      "4": 0.63089,
-      "5": 0.60455,
-      "6": 0.55952
-    },
     "n_by_bin": {
       "1": 1920,
       "2": 1423,
@@ -49,24 +48,37 @@
       "5": 613,
       "6": 1100
     },
-    "overall_coverage": 0.8484051875219067
+    "standard": {
+      "coverage": 0.8519102698913424,
+      "coverage_breach": 0.6737463126843658,
+      "coverage_no_breach": 0.9687560456568002,
+      "mean_set_size": 1.2319780348171516,
+      "decided_rate": 0.7680219651828485
+    },
+    "label_conditional": {
+      "coverage": 0.8663979436850099,
+      "coverage_breach": 0.7485250737463127,
+      "coverage_no_breach": 0.9437028438769588,
+      "mean_set_size": 1.2987498539549012,
+      "decided_rate": 0.7012501460450987
+    },
+    "adaptive": {
+      "coverage": 0.7820422946605912,
+      "coverage_breach": 0.7277286135693215,
+      "coverage_no_breach": 0.8176629909073322,
+      "mean_set_size": 1.4005140787475172,
+      "decided_rate": 0.28391167192429023
+    },
+    "adaptive_no_delay": {
+      "coverage": 0.9036686528800093,
+      "coverage_breach": 0.7945427728613569,
+      "coverage_no_breach": 0.975236989746566,
+      "mean_set_size": 1.3649959107372356,
+      "decided_rate": 0.6350040892627643
+    }
   },
   "eps=0.05": {
-    "epsilon": 0.05,
     "nominal_coverage": 0.95,
-    "pooled_bins": [
-      6,
-      7,
-      8
-    ],
-    "quantile_by_bin": {
-      "1": 0.75453,
-      "2": 0.75453,
-      "3": 0.7564,
-      "4": 0.7302,
-      "5": 0.72495,
-      "6": 0.66331
-    },
     "n_by_bin": {
       "1": 1920,
       "2": 1423,
@@ -75,6 +87,33 @@
       "5": 613,
       "6": 1100
     },
-    "overall_coverage": 0.9061806285781049
+    "standard": {
+      "coverage": 0.9200257039373758,
+      "coverage_breach": 0.8250737463126844,
+      "coverage_no_breach": 0.9822983168891468,
+      "mean_set_size": 1.4271527047552284,
+      "decided_rate": 0.5728472952447716
+    },
+    "label_conditional": {
+      "coverage": 0.9320014020329478,
+      "coverage_breach": 0.8715339233038348,
+      "coverage_no_breach": 0.9716579609208744,
+      "mean_set_size": 1.502044631382171,
+      "decided_rate": 0.4979553686178292
+    },
+    "adaptive": {
+      "coverage": 0.8545974997079098,
+      "coverage_breach": 0.7542772861356932,
+      "coverage_no_breach": 0.920390791255562,
+      "mean_set_size": 1.4504030844724851,
+      "decided_rate": 0.4433929197336137
+    },
+    "adaptive_no_delay": {
+      "coverage": 0.9519219534992406,
+      "coverage_breach": 0.9004424778761062,
+      "coverage_no_breach": 0.9856838846972336,
+      "mean_set_size": 1.5288585115083537,
+      "decided_rate": 0.4711414884916462
+    }
   }
 }

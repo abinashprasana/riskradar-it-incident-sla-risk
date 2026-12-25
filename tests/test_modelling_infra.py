@@ -12,7 +12,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from riskradar.adapters import uci_servicenow as ad
 from riskradar.evaluation import (
     bootstrap_ci,
     expected_calibration_error,

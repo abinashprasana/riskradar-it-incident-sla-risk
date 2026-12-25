@@ -1,27 +1,40 @@
 {
   "reference": {
-    "tau_star": 0.4,
+    "tau_star": 0.62,
     "cost_model": {
       "c_intervene": 1.0,
       "c_breach": 10.0,
       "effectiveness": 0.5
     },
-    "threshold": 0.4,
-    "n_cases": 1888,
-    "alarm_rate": 0.3548728813559322,
-    "mean_cost": 1.9968220338983051,
-    "mean_alarm_k": 1.9417910447761193,
-    "recall": 0.9217391304347826,
-    "precision": 0.7910447761194029,
-    "never_alarm": 3.045550847457627,
-    "always_alarm_at_k1": 2.5227754237288136,
-    "prevalence": 0.3045550847457627
+    "threshold": 0.62,
+    "n_cases": 1296,
+    "alarm_rate": 0.10030864197530864,
+    "mean_cost": 0.7253086419753086,
+    "mean_alarm_k": 4.4,
+    "recall": 0.5272727272727272,
+    "precision": 0.4461538461538462,
+    "never_alarm": 0.8487654320987654,
+    "always_alarm_at_k1": 1.4243827160493827,
+    "prevalence": 0.08487654320987655,
+    "saving": 0.1454545454545454,
+    "saving_lo": 0.10296548404840482,
+    "saving_hi": 0.18548406862745098
+  },
+  "earliest_actionable_k": {
+    "cheap": 1,
+    "reference": 4,
+    "expensive": 7
   },
   "sweep_cells": 24,
   "cells_beating_trivial": 17,
+  "cells_clearly_beating_trivial": 16,
+  "cells_clearly_worse": 0,
+  "cells_flexible_beats_plain": 13,
+  "cells_flexible_worse": 3,
   "tau_range": [
-    0.18,
-    0.98
+    0.24,
+    0.92
   ],
-  "median_saving": 0.09829264193953902
+  "median_saving": 0.08145454545454545,
+  "median_saving_flexible": 0.08818181818181825
 }

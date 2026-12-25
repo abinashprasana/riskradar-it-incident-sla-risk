@@ -21,6 +21,8 @@ knowable at event 1.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
@@ -35,17 +37,63 @@ FUTURE_REJECT = 0.50
 AUC_FLAG = 0.60
 
 
+@dataclass(frozen=True)
+class QueueHistory:
+    """What the whole queue looked like at any past moment.
+
+    Built from every raw row, including cases the study later drops. A case
+    made only of Resolved/Closed rows leaves the training data, but nobody
+    watching the queue when it arrived could have known that, so leaving it out
+    of an arrival count tells the model something about its future.
+
+    A case arrives when its first row is logged, and is open whenever its latest
+    row so far is non-terminal. Both read only rows up to the moment asked about.
+    """
+
+    arrivals: np.ndarray
+    change_ts: np.ndarray
+    n_open: np.ndarray
+
+    @classmethod
+    def from_raw(cls, raw: pd.DataFrame, spec: LogSpec) -> "QueueHistory":
+        cid, ts = spec.case_id_col, spec.timestamp_col
+        order = [cid, ts, *[c for c in spec.order_cols if c != ts]]
+        df = raw.loc[raw[ts].notna()].sort_values(order, kind="stable")
+        is_open = (~df[spec.activity_col].isin(spec.terminal_activities)).astype(int)
+        change = is_open - is_open.groupby(df[cid]).shift(1, fill_value=0)
+        moved = pd.DataFrame({"ts": df[ts], "d": change}).sort_values("ts", kind="stable")
+        return cls(
+            arrivals=np.sort(df.groupby(cid)[ts].first().to_numpy()),
+            change_ts=moved["ts"].to_numpy(),
+            n_open=np.concatenate([[0], moved["d"].cumsum().to_numpy()]),
+        )
+
+    def arrived_within(self, ts: np.ndarray, hours: int) -> np.ndarray:
+        lo = ts - np.timedelta64(hours, "h")
+        return np.searchsorted(self.arrivals, ts, "right") - np.searchsorted(
+            self.arrivals, lo, "left"
+        )
+
+    def open_at(self, ts: np.ndarray) -> np.ndarray:
+        return self.n_open[np.searchsorted(self.change_ts, ts, "right")]
+
+
 def build_prefix_log(
     events: pd.DataFrame,
     labels: pd.DataFrame,
     spec: LogSpec,
     k_max: int | None = None,
+    queue: QueueHistory | None = None,
+    open_cases: bool = False,
 ) -> pd.DataFrame:
     """Build the prefix log from a canonical event frame.
 
     One row per (case_id, k) for k = 1..min(n_nonterm, k_max).  All `num__`
     features are running values over events [0:k]; all `dyn_*` features are the
     value at event k-1; all `static__` features are case-invariant.
+
+    `queue` supplies the load features and should come from the full raw log.
+    Without it, arrivals are counted from `events` alone.
     """
     k_max = int(k_max if k_max is not None else spec.k_max)
 
@@ -106,15 +154,16 @@ def build_prefix_log(
     out["num__dow_of_k"] = df["event_ts"].dt.dayofweek
 
     # --- system load, past-only -------------------------------------------
-    # Counting concurrently-OPEN cases would require other cases' end times,
-    # which are future information. Trailing arrival counts are past-only.
-    starts = np.sort(df.groupby("case_id")["_case_start_ts"].first().values)
-    ts = df["event_ts"].values
+    ts = df["event_ts"].to_numpy()
+    if queue is None:
+        first = np.sort(g["event_ts"].first().to_numpy())
+        queue = QueueHistory(first, np.empty(0, dtype=first.dtype), np.zeros(1))
+        if open_cases:
+            raise ValueError("open_cases needs a QueueHistory built from the raw log")
     for label, hours in (("arrivals_24h", 24), ("arrivals_7d", 24 * 7)):
-        lo = ts - np.timedelta64(hours, "h")
-        out[f"num__{label}"] = np.searchsorted(starts, ts, "right") - np.searchsorted(
-            starts, lo, "left"
-        )
+        out[f"num__{label}"] = queue.arrived_within(ts, hours)
+    if open_cases:
+        out["num__open_cases"] = queue.open_at(ts)
 
     # --- static case attributes ------------------------------------------
     out["static__opened_hour"] = df["_case_start_ts"].dt.hour
@@ -189,12 +238,15 @@ def leakage_screen(
 
     y = y.copy()
     y.index = y.index.astype(str)
-    ts_first = g[timestamp_col].first()
+    # The literal first row. `g[c].first()` would skip blanks and report a value
+    # from a later event as if it had been known at event 1.
+    row1 = g.head(1).set_index(case_id_col)
+    ts_first = row1[timestamp_col].copy()
     ts_first.index = ts_first.index.astype(str)
     rows = []
 
     for c in cols:
-        first = g[c].first()
+        first = row1[c].copy()
         first.index = first.index.astype(str)
         nuniq = g[c].nunique(dropna=True)
         nuniq.index = nuniq.index.astype(str)

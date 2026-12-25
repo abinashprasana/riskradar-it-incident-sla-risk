@@ -9,6 +9,7 @@ import pytest
 
 from riskradar.adapters import bpi2013 as ad
 from riskradar.logspec import CANONICAL_BOOKKEEPING, feature_columns
+from riskradar.pipeline import prepare, start_date_auc
 from riskradar.prefix_log import assert_no_leakage, build_prefix_log
 from riskradar.splitting import build_case_index
 
@@ -62,7 +63,7 @@ def test_deadline_is_a_constant_not_a_fitted_quantile(events):
 def test_label_matches_deadline(events, labels):
     dur = labels["_case_duration_h"]
     assert (labels["y"] == (dur > 240.0).astype(int)).all()
-    assert 0.25 < labels["y"].mean() < 0.40  # near the UCI base rate of 0.366
+    assert 0.25 < labels["y"].mean() < 0.40
 
 
 def test_still_at_risk_flags_determined_prefixes(events, labels):
@@ -77,10 +78,29 @@ def test_prefix_log_has_no_forbidden_columns(events, labels):
     assert_no_leakage(px, ad.FORBIDDEN)
 
 
-def test_arrival_window_is_too_short_for_temporal_split(events):
-    """The measurement behind the random_case deviation."""
-    ci = build_case_index(events)
-    span = ci["case_start_ts"].quantile(0.75) - ci["case_start_ts"].quantile(0.25)
-    median_duration = (ci["case_end_ts"] - ci["case_start_ts"]).median()
-    assert span < pd.Timedelta(days=10)
-    assert median_duration > span / 2
+def test_file_was_sampled_by_closing_date(events, labels):
+    """Why most of the file cannot be used with a duration label."""
+    ci = build_case_index(events, labels)
+    assert ci["case_end_ts"].min() >= pd.Timestamp("2012-04-30")
+    early = ci[ci["case_start_ts"] < "2012-04-22"]
+    assert len(early) == 886 and (early["y"] == 1).all()
+    assert start_date_auc(ci) > 0.85
+
+
+def test_study_cohort_is_not_decided_by_its_opening_date():
+    if not BPI_CSV.exists():
+        pytest.skip(f"missing {BPI_CSV}")
+    P = prepare("bpi2013")
+    assert len(P.case_index) == 5181
+    assert start_date_auc(P.case_index) < 0.62
+
+
+def test_every_fold_excludes_prefixes_past_the_deadline():
+    if not BPI_CSV.exists():
+        pytest.skip(f"missing {BPI_CSV}")
+    P = prepare("bpi2013")
+    for name, f in P.folds.items():
+        assert (f["num__elapsed_h"] < 240).all(), name
+    test = P.folds["test"]
+    fixed = test[test["_n_nonterm"] >= P.k_max]
+    assert fixed.groupby("k")["case_id"].nunique().nunique() == 1

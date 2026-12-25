@@ -76,7 +76,7 @@ class LogSpec:
 
     # --- prefix / label ---------------------------------------------------
     k_max: int = 8
-    label_kind: Literal["flag", "duration_percentile"] = "flag"
+    label_kind: Literal["flag", "fixed_deadline"] = "flag"
     label_params: dict = field(default_factory=dict)
 
     def is_waiting(self, activity: str) -> bool:

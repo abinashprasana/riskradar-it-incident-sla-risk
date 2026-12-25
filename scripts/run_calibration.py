@@ -26,8 +26,12 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from riskradar.calibration import fit_all, prior_shift_offset  # noqa: E402
-from riskradar.evaluation import expected_calibration_error, fast_auc  # noqa: E402
+from riskradar.calibration import Calibrator, fit_all, prior_shift_offset  # noqa: E402
+from riskradar.evaluation import (  # noqa: E402
+    debiased_calibration_error,
+    expected_calibration_error,
+    fast_auc,
+)
 
 
 def evaluate(df: pd.DataFrame, cal, cohort: str, k_max: int) -> list[dict]:
@@ -49,6 +53,7 @@ def evaluate(df: pd.DataFrame, cal, cohort: str, k_max: int) -> list[dict]:
                 "ece": stats["ece"],
                 "mce": stats["mce"],
                 "bias": stats["bias"],
+                "rmsce_debiased": debiased_calibration_error(y, p),
             }
         )
     return rows
@@ -68,7 +73,7 @@ def main() -> None:
     print(f"calibrating {args.log}/{args.arm}")
     print(f"  calib {len(calib):,} rows, base rate {calib['y'].mean():.4f}")
     print(f"  test  {len(test):,} rows, base rate {test['y'].mean():.4f}")
-    print(f"  the gap between those two priors is what the calibrators are up against")
+    print("  the gap between those two priors is what the calibrators are up against")
 
     # The EM arm sees test SCORES only. No test label is read here.
     cals = fit_all(calib["p"].to_numpy(), calib["y"].to_numpy(), p_target=test["p"].to_numpy())
@@ -77,14 +82,19 @@ def main() -> None:
     # estimate would apply. It answers "is the residual error the prior, or the
     # shape of the score distribution?" -- a question EM's own error otherwise
     # confounds. Never a deployable arm; it reads the test labels.
-    cals["prior_shift_oracle"] = prior_shift_offset(
-        float(test["y"].mean()), float(calib["y"].mean())
+    cals["prior_shift_oracle"] = Calibrator(
+        "chain",
+        (
+            cals["platt"],
+            prior_shift_offset(
+                float(test["y"].mean()), cals["prior_shift_em"].info["source_prior"]
+            ),
+        ),
     )
 
-    em = cals.get("prior_shift_em")
-    if em is not None:
-        print(f"  EM prior estimate: {em.estimated_prior:.4f} "
-              f"(calib prior {em.source_prior:.4f}, true test prior {test['y'].mean():.4f})")
+    em = cals["prior_shift_em"].info
+    print(f"  EM prior estimate: {em['estimated_prior']:.4f} "
+          f"(source {em['source_prior']:.4f}, true test prior {test['y'].mean():.4f})")
 
     rows = []
     for name, cal in cals.items():
@@ -102,6 +112,7 @@ def main() -> None:
             "ece": float(np.average(g["ece"], weights=w)),
             "brier": float(np.average(g["brier"], weights=w)),
             "bias": float(np.average(g["bias"], weights=w)),
+            "rmsce_debiased": float(np.average(g["rmsce_debiased"], weights=w)),
             "auc": float(np.average(g["auc"].fillna(0.5), weights=w)),
         }
     meta = {
@@ -109,7 +120,7 @@ def main() -> None:
         "arm": args.arm,
         "calib_prior": float(calib["y"].mean()),
         "test_prior": float(test["y"].mean()),
-        "em_prior_estimate": float(em.estimated_prior) if em is not None else None,
+        "em_prior_estimate": em["estimated_prior"],
         "by_calibrator": summary,
     }
     (run / "calibration_summary.json").write_text(json.dumps(meta, indent=2))

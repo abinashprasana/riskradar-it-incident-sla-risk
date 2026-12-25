@@ -1,87 +1,92 @@
-"""Run every experimental arm, then render the figures.
+"""Run every experimental arm in order, then the figures and exports.
 
-    python scripts/run_all.py
+    python scripts/run_all.py                 # everything
+    python scripts/run_all.py --skip-select   # keep the committed recipes
+    python scripts/run_all.py --skip-gru      # without PyTorch
 
-Roughly fifteen minutes on CPU. The GRU arms (scripts/run_gru.py) are run
-separately because five seeds on two logs takes another ten. Each arm writes to its own directory under
-`artifacts/`, so a failure part-way through leaves the completed arms intact.
+Steps name what they depend on. When one fails, whatever needs it is skipped
+rather than run against results left over from an earlier version.
 """
 
 from __future__ import annotations
 
+import argparse
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-ARMS: list[tuple[str, list[str]]] = [
-    ("leaky baseline (reproduces the as-shipped 0.9674)", ["scripts/run_leaky_baseline.py"]),
-    ("UCI, aggregation, out-of-time  [headline]",
-     ["scripts/run_experiment.py", "--log", "uci_servicenow", "--dump-scored"]),
-    ("UCI, aggregation, random split  [ablation: price of honest evaluation]",
-     ["scripts/run_experiment.py", "--log", "uci_servicenow", "--split-mode", "random_case",
-      "--out", "artifacts/uci_servicenow/agg_randomsplit"]),
-    ("UCI, aggregation, logreg  [encoding control]",
-     ["scripts/run_experiment.py", "--log", "uci_servicenow", "--learner", "logreg",
-      "--out", "artifacts/uci_servicenow/agg_logreg"]),
-    ("UCI, index encoding, prefix-length buckets",
-     ["scripts/run_experiment.py", "--log", "uci_servicenow", "--encoding", "index"]),
-    ("BPI 2013, aggregation  [cross-log]",
-     ["scripts/run_experiment.py", "--log", "bpi2013", "--dump-scored"]),
-    ("BPI 2013, aggregation, logreg  [encoding control]",
-     ["scripts/run_experiment.py", "--log", "bpi2013", "--learner", "logreg",
-      "--out", "artifacts/bpi2013/agg_logreg"]),
-    ("BPI 2013, index encoding, prefix-length buckets",
-     ["scripts/run_experiment.py", "--log", "bpi2013", "--encoding", "index"]),
-    ("UCI, no class weighting  [imbalance control]",
-     ["scripts/run_experiment.py", "--log", "uci_servicenow", "--imbalance", "none",
-      "--out", "artifacts/uci_servicenow/agg_noweight"]),
-    # --- Phase 1: tuned baselines ---
-    ("UCI, tuned (60 configs on val)",
-     ["scripts/run_experiment.py", "--log", "uci_servicenow", "--tune", "60",
-      "--dump-scored", "--out", "artifacts/uci_servicenow/agg_tuned"]),
-    ("BPI 2013, tuned (60 configs on val)",
-     ["scripts/run_experiment.py", "--log", "bpi2013", "--tune", "60",
-      "--dump-scored", "--out", "artifacts/bpi2013/agg_tuned"]),
-    # --- Phase 2: calibration under label shift ---
-    ("UCI calibration", ["scripts/run_calibration.py", "--log", "uci_servicenow"]),
-    ("BPI 2013 calibration", ["scripts/run_calibration.py", "--log", "bpi2013"]),
-    # --- Phase 3a: does event order carry signal? ---
-    ("order ablation, both logs", ["scripts/run_order_ablation.py"]),
-    # --- Phase 4: conformal coverage ---
-    ("UCI conformal", ["scripts/run_conformal.py", "--log", "uci_servicenow"]),
-    ("BPI 2013 conformal", ["scripts/run_conformal.py", "--log", "bpi2013"]),
-    # --- Phase 5: attribution and error analysis ---
-    ("UCI error analysis + SHAP", ["scripts/run_error_analysis.py", "--log", "uci_servicenow"]),
-    # --- Phase 6: decision layer ---
-    ("UCI alarm sweep", ["scripts/run_alarm.py", "--log", "uci_servicenow"]),
-    ("BPI 2013 alarm sweep", ["scripts/run_alarm.py", "--log", "bpi2013"]),
-    ("figures and headline table", ["scripts/make_figures.py"]),
-    ("web data export", ["scripts/export_web_data.py"]),
-]
+
+@dataclass(frozen=True)
+class Step:
+    name: str
+    cmd: str
+    needs: tuple[str, ...] = ()
+
+
+# `--force` because this script owns every arm it writes. The guard in
+# run_experiment.py is for one-off runs; here it would stop the pipeline whenever
+# selection picked a new recipe.
+def steps(select: bool = True, gru: bool = True) -> list[Step]:
+    out = [Step("v1 baseline", "run_leaky_baseline.py")]
+    for log, short in (("uci_servicenow", "uci"), ("bpi2013", "bpi")):
+        def s(name, cmd, *needs):
+            out.append(Step(f"{short} {name}", f"{cmd} --log {log}", tuple(f"{short} {n}" for n in needs)))
+
+        chosen = ("select",) if select else ()
+        if select:
+            s("select", "select_model.py --tune 25")
+        s("headline", "run_experiment.py --force", *chosen)
+        s("original recipe", "run_experiment.py --force --recipe original")
+        s("logreg", "run_experiment.py --force --learner logreg")
+        s("index encoding", "run_experiment.py --force --encoding index")
+        if short == "uci":
+            s("random split", "run_experiment.py --force --split-mode random_case", *chosen)
+        s("calibration", "run_calibration.py", "headline")
+        s("conformal", "run_conformal.py", "headline")
+        s("alarm", "run_alarm.py", "headline")
+        s("recipe comparison", "compare_recipes.py", "headline", "original recipe")
+        if gru:
+            s("gru", "run_gru.py", "headline")
+    out.append(Step("uci error analysis", "run_error_analysis.py", ("uci headline",)))
+    out.append(Step("order ablation", "run_order_ablation.py"))
+    everything = tuple(x.name for x in out)
+    out.append(Step("figures", "make_figures.py", everything))
+    out.append(Step("web data", "export_web_data.py", everything))
+    if gru:
+        out.append(Step("docs", "render_docs.py", (*everything, "web data")))
+    return out
 
 
 def main() -> None:
-    failures = []
-    for i, (label, cmd) in enumerate(ARMS, 1):
-        print(f"\n{'=' * 78}\n[{i}/{len(ARMS)}] {label}\n{'=' * 78}")
-        t0 = time.time()
-        proc = subprocess.run([sys.executable, *cmd], cwd=ROOT)
-        if proc.returncode != 0:
-            print(f"  FAILED (exit {proc.returncode})")
-            failures.append(label)
-        else:
-            print(f"  done in {time.time() - t0:.1f}s")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--skip-select", action="store_true")
+    ap.add_argument("--skip-gru", action="store_true")
+    args = ap.parse_args()
 
-    print(f"\n{'=' * 78}")
-    if failures:
-        print(f"{len(failures)} arm(s) failed:")
-        for f in failures:
-            print(f"  - {f}")
+    plan = steps(select=not args.skip_select, gru=not args.skip_gru)
+    bad: dict[str, str] = {}
+    for i, step in enumerate(plan, 1):
+        print(f"\n{'=' * 78}\n[{i}/{len(plan)}] {step.name}\n{'=' * 78}", flush=True)
+        blocked = [n for n in step.needs if n in bad]
+        if blocked:
+            bad[step.name] = f"skipped, needs {', '.join(blocked)}"
+            print(f"  {bad[step.name]}")
+            continue
+        t0 = time.time()
+        script, *rest = step.cmd.split()
+        code = subprocess.run([sys.executable, f"scripts/{script}", *rest], cwd=ROOT).returncode
+        if code:
+            bad[step.name] = f"failed (exit {code})"
+        print(f"  {bad.get(step.name, 'done')} in {time.time() - t0:.0f}s", flush=True)
+
+    if bad:
+        print("\n".join(["", *(f"{n}: {why}" for n, why in bad.items())]))
         sys.exit(1)
-    print("all arms complete -- see reports/ for figures and headline_comparison.csv")
+    print("\nall steps complete")
 
 
 if __name__ == "__main__":

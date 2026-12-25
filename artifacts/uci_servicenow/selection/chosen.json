@@ -1,0 +1,32 @@
+{
+  "chosen": "tuned_22",
+  "recipe": {
+    "learner": "xgboost+logreg+random_forest",
+    "class_weight": true,
+    "case_weight": false,
+    "open_cases": false,
+    "arrivals": true,
+    "params": {
+      "colsample_bytree": 0.7975963276978075,
+      "learning_rate": 0.01287847961185982,
+      "max_depth": 3,
+      "min_child_weight": 16,
+      "n_estimators": 573,
+      "reg_lambda": 0.6678101734525951,
+      "subsample": 0.616645669544757
+    }
+  },
+  "mean_gain": 0.047668505176763354,
+  "rule": "mean gain > 0 and no split worse than -0.005",
+  "boundaries": [
+    "2016-04-04",
+    "2016-04-11",
+    "2016-04-18"
+  ],
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "n_candidates": 48
+}

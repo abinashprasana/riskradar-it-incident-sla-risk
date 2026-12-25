@@ -1,12 +1,18 @@
 log,arm,what it measures,ROC-AUC
-UCI,"As shipped: leaky features, random split, selected on test",one row per completed incident,0.9674
-UCI,"Prefix-based, out-of-time, case decision at k=1","one decision per ticket, first event",0.7482
-UCI,"Prefix-based, out-of-time, fixed cohort k=1","long cases only, first event",0.6185
-UCI,"Prefix-based, out-of-time, fixed cohort k=8","same cases, eight events",0.8874
-UCI,"Same, but random case split (ablation)","price of honest evaluation, k=1",0.7437
-BPI 2013,"Prefix-based, random split, fixed cohort k=1",no out-of-time split possible,0.9124
-BPI 2013,"Prefix-based, random split, fixed cohort k=12",curve is flat: signal is present at intake,0.8983
-UCI,"Encoding control: aggregation + logreg, k=8",learner held fixed,0.8703
-UCI,"Encoding control: index + logreg, k=8",learner held fixed -- within noise of aggregation,0.8282
-BPI 2013,"Encoding control: aggregation + logreg, k=12",learner held fixed,0.8599
-BPI 2013,"Encoding control: index + logreg, k=12",index drops the running aggregates BPI depends on,0.7291
+UCI,"v1 as shipped: whole-trace features, random split",one row per finished incident,0.9674
+UCI,"headline, all prefixes",prefix-weighted,0.7864
+UCI,"original recipe, all prefixes",prefix-weighted,0.7723
+UCI,"headline, one decision per ticket at k=1",every test incident,0.7825
+UCI,"headline, fixed cohort k=1",long incidents only,0.5887
+UCI,"headline, fixed cohort k=8",same incidents,0.8824
+UCI,"control: aggregation + logreg, k=8",fixed cohort,0.8676
+UCI,"control: index + logreg, k=8",fixed cohort,0.8255
+BPI 2013,"headline, all prefixes",prefix-weighted,0.6838
+BPI 2013,"original recipe, all prefixes",prefix-weighted,0.6668
+BPI 2013,"headline, one decision per ticket at k=1",every test incident,0.6849
+BPI 2013,"headline, fixed cohort k=1",long incidents only,0.5971
+BPI 2013,"headline, fixed cohort k=8",same incidents,0.698
+BPI 2013,"control: aggregation + logreg, k=8",fixed cohort,0.6646
+BPI 2013,"control: index + logreg, k=8",fixed cohort,0.6438
+UCI,"headline recipe, random split, fixed cohort k=1",ablation: optimistic protocol,0.6653
+UCI,"headline recipe, random split, fixed cohort k=8",ablation: optimistic protocol,0.9119

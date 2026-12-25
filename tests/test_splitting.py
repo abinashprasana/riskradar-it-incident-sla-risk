@@ -7,7 +7,6 @@ inflated with no visible symptom.
 
 from __future__ import annotations
 
-import pandas as pd
 import pytest
 
 from riskradar.splitting import build_case_index, slice_prefixes, temporal_case_split

@@ -30,10 +30,9 @@ from ..logspec import LogSpec
 SPEC = LogSpec(
     name="uci_servicenow",
     case_id_col="number",
-    # sys_mod_count is the reliable order key: unique within 99.98% of cases,
-    # non-monotonic in only 4.  sys_updated_at ties in 37.4% of cases and
-    # cannot order alone, so it is the tie-break rather than the key.
-    order_cols=("sys_mod_count", "sys_updated_at"),
+    # Time first, because "the first k events" has to mean the first k to happen.
+    # sys_updated_at ties in 37.4% of cases, so sys_mod_count breaks the tie.
+    order_cols=("sys_updated_at", "sys_mod_count"),
     timestamp_col="sys_updated_at",
     activity_col="incident_state",
     resource_col="assignment_group",
@@ -52,7 +51,6 @@ SPEC = LogSpec(
         "caller_id",
         "opened_by",
         "sys_created_by",
-        "knowledge",
         "u_priority_confirmation",
         "notify",
     ),
@@ -86,6 +84,11 @@ FORBIDDEN = frozenset(
         "closed_code",    # back-filled, 99.6% at event 1
         "resolved_by",    # back-filled, 99.6% at event 1
         "resolved_at",    # back-filled, 93.8% at event 1
+        # "whether a knowledge base document was used to RESOLVE the incident", per
+        # the dataset's own description. 97% of the final True values are already
+        # there on the first row, so it was written back like the closure fields.
+        # It also marks a period: 14% of training tickets, three test tickets.
+        "knowledge",
         "problem_id",     # 98%+ missing and typically linked post-hoc
         "rfc",
         "vendor",
@@ -94,13 +97,8 @@ FORBIDDEN = frozenset(
 )
 
 
-def load_events(path: str, spec: LogSpec = SPEC) -> pd.DataFrame:
-    """Read the raw CSV and return the canonical event frame.
-
-    Case-level bookkeeping (`_case_start_ts`, `_case_end_ts`, `_made_sla_final`)
-    is computed from the FULL trace before terminal events are removed, because
-    the label and the true end time both live in the events about to be dropped.
-    """
+def read_raw(path: str, spec: LogSpec = SPEC) -> pd.DataFrame:
+    """Read and type the raw CSV, keeping every row and column."""
     df = pd.read_csv(path, na_values=list(spec.missing_tokens), low_memory=False)
 
     for c in _DATE_COLS:
@@ -113,9 +111,23 @@ def load_events(path: str, spec: LogSpec = SPEC) -> pd.DataFrame:
     if "made_sla" in df.columns:
         s = df["made_sla"].astype(str).str.strip().str.lower()
         df["made_sla"] = s.map({"true": True, "false": False})
+    return df
 
+
+def load_events(path: str, spec: LogSpec = SPEC) -> pd.DataFrame:
+    """Read the raw CSV and return the canonical event frame."""
+    return build_events(read_raw(path, spec), spec)
+
+
+def build_events(raw: pd.DataFrame, spec: LogSpec = SPEC) -> pd.DataFrame:
+    """Canonical event frame from a raw log.
+
+    Case-level bookkeeping (`_case_start_ts`, `_case_end_ts`, `_made_sla_final`)
+    is computed from the FULL trace before terminal events are removed, because
+    the label and the true end time both live in the events about to be dropped.
+    """
     cid = spec.case_id_col
-    df = df.sort_values([cid, *spec.order_cols], kind="stable").reset_index(drop=True)
+    df = raw.sort_values([cid, *spec.order_cols], kind="stable").reset_index(drop=True)
 
     # --- case-level bookkeeping, from the full trace ----------------------
     g_full = df.groupby(cid, sort=False)
@@ -130,12 +142,14 @@ def load_events(path: str, spec: LogSpec = SPEC) -> pd.DataFrame:
     )
 
     # --- static attributes, read at the first event of the full trace -----
+    # `head(1)`, not `groupby().first()`: the latter returns the first NON-NULL
+    # value, so a field blank at event 1 would be filled from a later event.
+    first_row = g_full.head(1).set_index(cid)
     static_src = [c for c in spec.static_cat_cols if c in df.columns]
-    statics = g_full[list(static_src)].first() if static_src else pd.DataFrame(index=book.index)
-    statics = statics.add_prefix("static__")
+    statics = first_row[static_src].add_prefix("static__")
     # cmdb_ci is 99.7% missing, so only its presence carries signal.
     if "cmdb_ci" in df.columns:
-        statics["static__cmdb_ci_known"] = g_full["cmdb_ci"].first().notna().astype(int)
+        statics["static__cmdb_ci_known"] = first_row["cmdb_ci"].notna().astype(int)
 
     # --- drop sentinel and terminal events --------------------------------
     n_before = len(df)

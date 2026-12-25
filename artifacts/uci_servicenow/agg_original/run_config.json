@@ -1,0 +1,25 @@
+{
+  "config": {
+    "log": "uci_servicenow",
+    "path": null,
+    "encoding": "agg",
+    "seed": 42,
+    "split_mode": "temporal",
+    "recipe": {
+      "learner": "xgboost",
+      "class_weight": true,
+      "case_weight": false,
+      "open_cases": false,
+      "arrivals": true,
+      "params": {}
+    }
+  },
+  "python": "3.13.3",
+  "pandas": "2.3.2",
+  "numpy": "2.3.2",
+  "n_sentinel_events_dropped": 5,
+  "dense_window": [
+    "2016-02-01",
+    "2016-06-01"
+  ]
+}

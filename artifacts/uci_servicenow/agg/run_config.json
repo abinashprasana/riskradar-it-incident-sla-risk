@@ -1,19 +1,26 @@
 {
-  "argv": {
+  "config": {
     "log": "uci_servicenow",
     "path": null,
     "encoding": "agg",
-    "k_max": null,
-    "train_frac": 0.5,
-    "val_frac": 0.15,
-    "calib_frac": 0.1,
-    "split_mode": null,
-    "learner": null,
-    "dump_scored": true,
-    "imbalance": "balanced",
-    "tune": 0,
     "seed": 42,
-    "out": "artifacts/uci_servicenow/agg"
+    "split_mode": "temporal",
+    "recipe": {
+      "learner": "xgboost+logreg+random_forest",
+      "class_weight": true,
+      "case_weight": false,
+      "open_cases": false,
+      "arrivals": true,
+      "params": {
+        "colsample_bytree": 0.7975963276978075,
+        "learning_rate": 0.01287847961185982,
+        "max_depth": 3,
+        "min_child_weight": 16,
+        "n_estimators": 573,
+        "reg_lambda": 0.6678101734525951,
+        "subsample": 0.616645669544757
+      }
+    }
   },
   "python": "3.13.3",
   "pandas": "2.3.2",

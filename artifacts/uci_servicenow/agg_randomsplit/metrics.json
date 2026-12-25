@@ -1,20 +1,36 @@
 {
-  "run_id": "8c7e8617e3",
-  "run_at": "2026-09-04T19:11:40",
+  "run_at": "2026-12-25T20:11:58",
   "log": "uci_servicenow",
   "encoding": "agg",
-  "learner_forced": null,
-  "selected_model": "xgboost",
-  "val_auc_by_model": {
-    "logreg": 0.8495978063932317,
-    "random_forest": 0.8691375933433674,
-    "xgboost": 0.8856373657602997
-  },
+  "selected_model": "xgboost+logreg+random_forest",
   "bucketing": "single",
-  "imbalance": "balanced",
+  "recipe": {
+    "learner": "xgboost+logreg+random_forest",
+    "class_weight": true,
+    "case_weight": false,
+    "open_cases": false,
+    "arrivals": true,
+    "params": {
+      "colsample_bytree": 0.7975963276978075,
+      "learning_rate": 0.01287847961185982,
+      "max_depth": 3,
+      "min_child_weight": 16,
+      "n_estimators": 573,
+      "reg_lambda": 0.6678101734525951,
+      "subsample": 0.616645669544757
+    }
+  },
+  "seeds": [
+    42,
+    43,
+    44,
+    45,
+    46
+  ],
   "k_max": 8,
   "n_cases_total": 23102,
   "n_cases_dense_window": 22828,
+  "n_prefixes_total": 80483,
   "n_cases_dropped_all_terminal": 1816,
   "breach_rate_dropped_cases": 0.16299559471365638,
   "breach_rate_kept_cases": 0.38174184053328714,
@@ -36,30 +52,44 @@
     "n_cases_dropped_all_terminal": 1816,
     "breach_rate_dropped": 0.16299559471365638,
     "breach_rate_kept": 0.38174184053328714,
-    "spec_name": "uci_servicenow"
+    "spec_name": "uci_servicenow",
+    "kind": "flag"
   },
-  "test_prefixes_already_past_deadline": null,
+  "start_date_auc_by_fold": {
+    "train": 0.7161627479104069,
+    "val": 0.7099701889126315,
+    "calib": 0.7183434459890572,
+    "test": 0.713646511211984
+  },
+  "prefixes_past_deadline": null,
   "base_rate_by_fold": {
     "train": 0.5579234972677596,
     "val": 0.5409109560935577,
     "calib": 0.5425438043615278,
     "test": 0.5529470281024621
   },
+  "breach_rate_by_fold_cases": {
+    "train": 0.3858419484843175,
+    "val": 0.3758761682242991,
+    "calib": 0.3729184925503944,
+    "test": 0.382270497547302
+  },
   "test_variable_cohort": {
-    "prefix_weighted_auc": 0.8816765069362925,
-    "prefix_weighted_ap": 0.8993433807735524,
+    "prefix_weighted_auc": 0.8457388911095189,
+    "prefix_weighted_ap": 0.8660438441825022,
     "n_prefix_rows": 20105
   },
   "test_fixed_cohort": {
-    "prefix_weighted_auc": 0.846994973875511,
-    "prefix_weighted_ap": 0.9615821118292833,
+    "prefix_weighted_auc": 0.8030355520218082,
+    "prefix_weighted_ap": 0.9479330087054456,
     "n_prefix_rows": 6096
   },
   "test_case_level_at_k1": {
     "at_k": 1,
     "n_cases": 5708,
     "base_rate": 0.382270497547302,
-    "auc": 0.8695388011955707,
-    "ap": 0.8271574173220216
-  }
+    "auc": 0.8317540824141002,
+    "ap": 0.7689468865772379
+  },
+  "including_cases_running_at_boundary": null
 }
