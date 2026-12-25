@@ -9,17 +9,12 @@
 
 **Ranking a live IT incident queue by SLA-breach risk from partial information, and measuring how early that call can be trusted.**
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://web-azx5.vercel.app/)
 [![Python](https://img.shields.io/badge/Python-3.11--3.13-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![scikit-learn](https://img.shields.io/badge/ML-scikit--learn-F7931E?style=for-the-badge&logo=scikitlearn&logoColor=white)](https://scikit-learn.org)
 [![XGBoost](https://img.shields.io/badge/XGBoost-blend-189FDD?style=for-the-badge)](https://xgboost.readthedocs.io)
 [![PyTorch](https://img.shields.io/badge/PyTorch-GRU%20control-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white)](https://pytorch.org)
-[![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)](https://nextjs.org)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![WebGL](https://img.shields.io/badge/WebGL-3D%20room-990000?style=for-the-badge&logo=webgl&logoColor=white)](https://web-azx5.vercel.app/)
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/abinashprasana/riskradar-it-incident-sla-risk/python.yml?branch=main&style=for-the-badge&label=tests)](https://github.com/abinashprasana/riskradar-it-incident-sla-risk/actions/workflows/python.yml)
-[![Site build](https://img.shields.io/github/actions/workflow/status/abinashprasana/riskradar-it-incident-sla-risk/web.yml?branch=main&style=for-the-badge&label=site%20build)](https://github.com/abinashprasana/riskradar-it-incident-sla-risk/actions/workflows/web.yml)
 [![AUC](https://img.shields.io/badge/held--out%20AUC-0.786-ff4a1c?style=for-the-badge)](reports/)
 
 <br/>
@@ -39,33 +34,6 @@ Most tabular write-ups of this problem score one row per **finished** ticket. Th
 On the UCI ServiceNow log, held out over time, the model ranks every incoming ticket at AUC **<!--v:uci.agg.variable.k1-->0.782<!--/v-->** from its first event. Escalating on that score already beats escalating everything or nothing, so the useful answer to "how early?" is: straight away, for the question of whom to look at first.
 
 The name is the Greek word for the opportune moment, as distinct from *chronos*, clock time.
-
----
-
-## 🖥️ Front end
-
-<div align="center">
-
-[![The KAIROS site: a photographic darkroom under red light](web/src/app/opengraph-image.jpg)](https://web-azx5.vercel.app/)
-
-**[🔴 Open the live site](https://web-azx5.vercel.app/)**
-
-</div>
-
-The site explains the study as a photographic darkroom. A ticket becomes clear one event at a time, like a print in the developer.
-
-- 💡 **Light switch:** red light shows what the model knew, white light shows what really happened
-- ☎️ **Develop a ticket:** four real test tickets on their real clock, including a miss and a false alarm
-- 🎞️ **Test strip:** accuracy after one to eight events
-- ⏱️ **Timing:** turn the clock to see when escalating pays
-- 🔎 **Contact sheet:** 478 real tickets re-rank as events arrive
-- 🕳️ **Light leaks:** four data leaks, drawn and sealed
-
-`web/` is a Next.js 16 static export. Every result it shows is read from `web/src/data/`, which `scripts/export_web_data.py` writes straight out of `artifacts/`, and a test checks that they still match.
-
-```bash
-cd web && npm install && npm run build && npx serve out
-```
 
 ---
 
@@ -133,7 +101,7 @@ flowchart TD
     end
 
     G --> H["📊  Per-k evaluation<br/>fixed and variable cohorts<br/>1000-resample bootstrap intervals"]:::eval
-    H --> I["📈  Figures · artifacts · KAIROS web export"]:::io
+    H --> I["📈  Figures · artifacts"]:::io
 ```
 
 Features are **whitelisted, never blacklisted**, because the leaks in this log are not the ones you would think to exclude. A whitelist checks names, though, and one of the leaks was an allowed column holding a later value. So a test also deletes everything after a cut-off time and requires every earlier feature to stay identical.
@@ -331,9 +299,8 @@ scripts/                    run_all.py runs everything in dependency order
 tests/                      leakage, folds, cohorts, decision layer, runners, docs
 docs/MODEL_CARD.md          intended use and limits
 docs/RESEARCH_NOTES.md      each problem: sources, decision, measured result
-artifacts/, reports/        results, figures, web export
+artifacts/, reports/        results and figures
 legacy/                     version 1, kept to reproduce its 0.967
-web/                        the Next.js site: components, data, artwork
 ```
 
 ---
@@ -384,7 +351,7 @@ python scripts/run_alarm.py       --log uci_servicenow
 # The sequence-model control (needs torch)
 python scripts/run_gru.py --log uci_servicenow --seeds 5
 
-# Figures, web data, and the numbers in this README
+# Figures, exported results, and the numbers in this README
 python scripts/make_figures.py
 python scripts/export_web_data.py
 python scripts/render_docs.py
