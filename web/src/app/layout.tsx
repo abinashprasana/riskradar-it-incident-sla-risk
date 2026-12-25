@@ -1,74 +1,33 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Instrument_Serif, JetBrains_Mono } from "next/font/google";
+import { Big_Shoulders, Hanken_Grotesk, Martian_Mono } from "next/font/google";
+import { page, SITE } from "@/lib/data";
 import "./globals.css";
 
-// Self-hosted at build time by next/font -- no render-blocking request to
-// Google, no layout shift.
-const geist = Geist({ variable: "--font-geist-sans", subsets: ["latin"], display: "swap" });
+const display = Big_Shoulders({ variable: "--font-display", subsets: ["latin"], display: "swap" });
+const text = Hanken_Grotesk({ variable: "--font-text", subsets: ["latin"], display: "swap" });
+const mono = Martian_Mono({ variable: "--font-mono", subsets: ["latin"], display: "swap" });
 
-const instrument = Instrument_Serif({
-  variable: "--font-instrument",
-  subsets: ["latin"],
-  weight: "400",
-  display: "swap",
-});
-
-const jetbrains = JetBrains_Mono({
-  variable: "--font-jetbrains",
-  subsets: ["latin"],
-  display: "swap",
-});
-
+const TITLE = "KAIROS: call it before it’s clear";
 const DESCRIPTION =
-  "KAIROS scores a live IT incident queue by SLA-breach risk using only what is " +
-  "known at the moment you look, and measures how early that call can be trusted. " +
-  "Two ITSM event logs, prefix-based evaluation, 478 held-out incidents.";
+  "Which IT support tickets will miss their deadline, and how early can you tell? A study of " +
+  `${page.study.tickets.toLocaleString("en-GB")} real tickets, developed one event at a time.`;
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://kairos-study.vercel.app"),
-  title: {
-    default: "KAIROS — Incident SLA Breach Risk, Scored Early",
-    template: "%s · KAIROS",
-  },
+  metadataBase: new URL(SITE),
+  title: { default: TITLE, template: "%s · KAIROS" },
   description: DESCRIPTION,
-  keywords: [
-    "predictive process monitoring",
-    "SLA breach prediction",
-    "prefix encoding",
-    "earliness curve",
-    "ITSM",
-    "process mining",
-  ],
   authors: [{ name: "Abinash Prasana Selvanathan" }],
-  openGraph: {
-    title: "KAIROS — Incident SLA Breach Risk, Scored Early",
-    description: DESCRIPTION,
-    type: "website",
-    locale: "en_GB",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "KAIROS — Incident SLA Breach Risk, Scored Early",
-    description: DESCRIPTION,
-  },
-  robots: { index: true, follow: true },
+  alternates: { canonical: "/" },
+  openGraph: { title: TITLE, description: DESCRIPTION, type: "website", locale: "en_GB", url: "/" },
+  twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
 };
 
-export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f7f9fb" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b1016" },
-  ],
-};
+export const viewport: Viewport = { themeColor: "#140807", colorScheme: "dark" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body
-        className={`${geist.variable} ${instrument.variable} ${jetbrains.variable} antialiased`}
-      >
-        {children}
-      </body>
+    <html lang="en" data-light="safe" className={`${display.variable} ${text.variable} ${mono.variable}`}>
+      <body>{children}</body>
     </html>
   );
 }

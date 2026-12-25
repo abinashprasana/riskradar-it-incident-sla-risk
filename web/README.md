@@ -1,7 +1,6 @@
-# KAIROS — presentation layer
+# KAIROS: the site
 
-The web front end for the study in the parent repository. Static Next.js export,
-no server, no database, no analytics.
+A static Next.js site that explains the study as a photographic darkroom. No server, database or analytics.
 
 ```bash
 npm install
@@ -10,74 +9,33 @@ npm run build    # static export to out/
 npx serve out    # preview the built site
 ```
 
-## Where the numbers come from
+## The idea
 
-Nothing on this site is typed by hand. Three JSON files under `public/data/` are
-generated from the study's own artifacts:
+A print developing in a tray stands for a ticket becoming clear one event at a time. The clock shows
+*chronos*, the hours that really passed. The print shows *kairos*, what the model knew. A light switch
+runs through the whole page: the red safelight shows what the model knew, and white light shows what
+happened.
 
-| File | Contents |
+## Where things are
+
+| Path | What it holds |
 |---|---|
-| `summary.json` | headline figures, split configuration, data-quality counts |
-| `per_k.json` | every experimental arm's per-prefix-length curve |
-| `explorer_sample.json` | 478 real scored test incidents for the k-slider |
+| `src/data/` | Results written by `python scripts/export_web_data.py`. Don't edit by hand; `tests/test_web_data.py` compares them with the study |
+| `src/lib/light.ts` | The light switch. It allows one change per fade, so the red room can't be made to flash (WCAG 2.3.1) |
+| `src/lib/gl.ts` | The WebGL the two effects share, including how a print develops: shadows first |
+| `src/components/RoomCanvas.tsx` | The hero room. A depth image lets near things slide past far ones, and the liquid moves where it is touched |
+| `src/components/DevelopCanvas.tsx` | The print in the tray. Both canvases stop drawing once settled, and plain images show without WebGL |
+| `src/components/KairosMark.tsx` | The logo: a clock face cut by a K, with the slice between the hands as the moment to act. `icon.svg`, `favicon.ico` and `apple-icon.png` in `src/app/` are the same drawing with wider cuts |
+| `src/components/DarkroomClock.tsx` | The dial, which doubles as a slider |
+| `src/components/sections/` | One file per section, in page order in `src/app/page.tsx` |
+| `public/art/` | Still images made with Higgsfield: the room in both lights and its depth, the tray, two phone prints, and the tongs, loupe and pencil. The dial and the sheet in the room are blank, and code draws on them |
 
-Regenerate them after any pipeline change, from the repository root:
+`src/app/opengraph-image.jpg` is a capture of the hero with the logo kept and the menu and buttons hidden. Retake it if the
+hero changes.
 
-```bash
-python scripts/run_all.py          # includes the export step
-# or just the export, if the arms are already current:
-python scripts/export_web_data.py
-```
+## Rules worth keeping
 
-`export_web_data.py` reads `artifacts/` and refits nothing, so the site cannot
-drift from what the experiments reported. The explorer's scores come from
-`artifacts/uci_servicenow/agg/scored_test.csv`, which requires the headline arm
-to have been run with `--dump-scored` (`run_all.py` passes it).
-
-They are imported directly rather than fetched, so the page has no loading state
-and no network failure mode.
-
-## Design decisions worth knowing before editing
-
-**Colour is validated, not chosen.** The six chart series in `globals.css` are
-the output of the data-viz validator and pass all six computable checks in both
-light and dark. If you change a series hue, re-run it:
-
-```bash
-node <dataviz-skill>/scripts/validate_palette.js \
-  "#2f9fd0,#d55181,#c97a22,#199e70,#8478e0,#e05c58" \
-  --mode dark --surface "#0b1016"
-```
-
-Tritan separation sits at 6.4, inside the 6–8 floor band, which is permissible
-only when colour is not the sole carrier of identity. Every series therefore
-also owns a dash pattern and a direct label. Do not remove those.
-
-Status colours (`--status-good`, `--status-warn`, `--status-critical`) are
-reserved for risk bands. Never reuse them as a series hue.
-
-**Reveal-on-scroll fails open.** `useInView` renders content visible by default
-and only hides an element after JS has confirmed it is below the fold, with a
-three-second backstop. Content is never worth risking for an entrance animation.
-
-**No `mix-blend-mode` on full-bleed layers, and no `backdrop-filter` on the
-sticky header.** Both promote the document to a single composited layer, which
-blanks the paint entirely on some GPU and driver combinations. This was a real
-bug here, not a hypothetical.
-
-**Motion.** Enter and exit use ease-out; interactive transitions stay under
-300ms; transitions rather than keyframes for anything rapidly re-triggerable;
-nothing animates from `scale(0)`; only `transform` and `opacity` are animated.
-Every animation should be explainable in one sentence.
-
-`prefers-reduced-motion` disables the 3D field and all scroll choreography. The
-field also does not mount below 640px or without WebGL. The page carries its
-whole argument in text and charts regardless.
-
-## Deploy
-
-`npm run build` produces `out/`, servable anywhere. Vercel needs no
-configuration; Netlify and GitHub Pages work from the same directory.
-
-CI (`.github/workflows/web.yml`) runs `tsc --noEmit`, `next lint` and the build
-on every push touching `web/`.
+- Outcomes are never shown by colour alone, and never under the safelight.
+- Text over a photograph needs its contrast checked against the photograph, in both lights.
+- With reduced motion, prints appear finished and nothing moves by itself.
+- The site address comes from `VERCEL_PROJECT_PRODUCTION_URL`, with the live address as the fallback.
